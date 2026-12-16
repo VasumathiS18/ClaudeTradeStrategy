@@ -119,6 +119,9 @@ Self-contained signal logic (no ORB / candle-pattern code); only the generic opt
 | X7 | Volume | Dropped in v2: the v1 option-volume spike filter (1.5x / 2x box average) did not improve any variant. |
 | X8 | Contract & trade | ITM-1 weekly at the entry minute, buy next 1-min open + 0.5 pt; SL -20 % of fill; TP +30/40/50/60 % (RR 1:1.5 .. 1:3) + HOLD reference; same bar touching both = stop; time exit 15:15; one position at a time, max 3 trades/day; Rs 25k per trade in lots of 65; full costs. |
 | X9 | Window | Last year, 2025-12-15 .. 2026-12-14 (246 sessions); halves split at 2026-06-15. |
+| X10 | Box v3 (from user's 16-Dec-2026 SENSEX example, 11:03-11:33 box, PE break 11:36) | max_bars 12; `poke` = 1-2 candle bodies may stick out per side (edge = 2nd / 3rd most extreme body); `margin` = breakout close must clear the edge by > 0.25 / 0.5 ATR, a smaller close outside is a poke and the box stays (the 11:27 candle closed 0.26 ATR above the top: v2 called it a breakout and missed the real one). H1.5/P2/M0.50 reproduces the user's box (83,942-83,987, 12 candles) and the 11:39 PE signal. |
+| X11 | Box features (engine/darvas.box_features) | body_mean_atr, doji_frac, atr_ratio (last/first box ATR), ema_in_box + ema_cross (EMA20 inside the close range, closes crossing it), ema_slope_atr, rsi_end, brk_body_atr, brk_close_pos, impulse_atr (10 candles before the box, signed toward the break). All known at the breakout close. |
+| X12 | Stress-box filters | Thresholds set from the example before testing, loosened: compress = body <= 0.6 ATR & ATR ratio <= 0.95; balance = EMA in box & >= 3 crosses; stress = both; strong_brk = body >= 1 ATR; continue = impulse > 0; long_box >= 8 candles. Tested on NIFTY (not SENSEX: no SENSEX option data yet). |
 
 ## ORB rule learning and capital scaling (run_orb_rules.py, analytics/portfolio.py)
 | # | Item | Choice |

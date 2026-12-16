@@ -19,9 +19,10 @@ from strategy_lab.config import CONFIG_DIR, load_settings, root_path
 from strategy_lab.data.expiry import SPECIAL_SESSIONS
 from strategy_lab.engine.darvas import candidates
 from strategy_lab.engine.option_trade import select, size_and_cost
+from strategy_lab.indicators.core import rsi
 from strategy_lab.run_options_strategy import day_tags
 
-KEYS = ("box", "mode", "exit")
+KEYS = ("box", "mode", "filter", "exit")
 
 
 def _work(args):
@@ -86,7 +87,9 @@ def main() -> None:
     mid = start + (end - start) / 2
     raw = root_path(settings["paths"]["raw_dir"])
     reg = pd.read_parquet(raw.parent / "derived" / f"intraday_regime_{a.symbol}.parquet")
-    bars = reg[["open", "high", "low", "close", "trend_regime"]].assign(atr=reg["natr"] * reg["close"] / 100)
+    bars = reg[["open", "high", "low", "close", "trend_regime"]].assign(
+        atr=reg["natr"] * reg["close"] / 100, ema=reg["close"].ewm(span=20, adjust=False).mean(),
+        rsi=rsi(reg["close"], 14))
     bars = bars[(bars.index >= start) & (bars.index < end + pd.Timedelta(days=1))]
     files = [f for f in sorted((raw / "options" / a.symbol / "WEEK1").glob("*.parquet"))
              if start - pd.Timedelta(days=4) <= pd.Timestamp(f.stem) <= end]
@@ -104,19 +107,24 @@ def main() -> None:
                     seen.add(d)
                     parts.append(c)
     cand = pd.concat([c for c in parts if not c.empty], ignore_index=True)
-    t = size_and_cost(select(cand, None, p["max_trades_per_day"], KEYS), p["capital"], p["lot_size"], chg,
-                      p["stop_pct"])
+    filters = cfg["variants"].get("filters", {"none": "box_bars >= 0"})
+    sel = []
+    for fname, expr in filters.items():
+        cf = cand.assign(filter=fname)
+        sel.append(select(cf, cf.eval(expr).to_numpy(bool), p["max_trades_per_day"], KEYS))
+    t = size_and_cost(pd.concat(sel, ignore_index=True), p["capital"], p["lot_size"], chg, p["stop_pct"])
     t["expiry_day"] = t["date"].map(day_tags(a.symbol)["expiry_day"]).fillna(False).astype(bool)
 
     summ = pd.DataFrame([{**dict(zip(KEYS, k)), **row(g, mid)} for k, g in t.groupby(list(KEYS), sort=False)])
     # robustness: does a mode / exit hold up across all 6 box settings, not just the best one?
-    rob = (summ.groupby(["mode", "exit"], sort=False)
+    rob = (summ.groupby(["mode", "filter", "exit"], sort=False)
            .agg(boxes=("box", "size"), median_trades=("trades", "median"), median_avg_R=("avg_R", "median"),
                 worst_avg_R=("avg_R", "min"), best_avg_R=("avg_R", "max"), boxes_PF_gt_1=("PF", lambda x: int((x > 1).sum())),
                 median_net_rs=("net_rs", "median"), median_R_H1=("avg_R_H1", "median"), median_R_H2=("avg_R_H2", "median"))
            .reset_index())
     # each breakout by regime relation x entry timing (immediate vs confirmed), before the trading state
     diag = cand[cand["mode"].isin(["ALL", "ALL_C1", "ALL_C2", "CTONLY", "CTONLY_C1", "CTONLY_C2"])].copy()
+    diag["filter"] = "none"
     diag = size_and_cost(diag, p["capital"], p["lot_size"], chg, p["stop_pct"])
     by_reg = (diag.groupby(["exit", "box", "mode", "rel"])["R_net"].agg(["size", "mean"]).round(3)
               .unstack("rel"))
@@ -135,8 +143,9 @@ def main() -> None:
     by_reg.to_csv(out / "by_regime.csv")
     reach.to_csv(out / "tp_reach.csv")
     best = summ.sort_values("net_rs", ascending=False).iloc[0]
-    bt = t[(t["box"] == best["box"]) & (t["mode"] == best["mode"]) & (t["exit"] == best["exit"])]
-    write_report(bt, a.capital, f"{a.symbol} Darvas {best['box']} {best['mode']} {best['exit']}", out)
+    bt = t[(t["box"] == best["box"]) & (t["mode"] == best["mode"]) & (t["filter"] == best["filter"])
+           & (t["exit"] == best["exit"])]
+    write_report(bt, a.capital, f"{a.symbol} Darvas {best['box']} {best['mode']} {best['filter']} {best['exit']}", out)
 
     pd.set_option("display.width", 260)
     pd.set_option("display.max_columns", 40)
@@ -145,7 +154,7 @@ def main() -> None:
     print(f"\n{len(seen)} days; breakouts per box setting:")
     print(b1.groupby(["box", "rel"]).size().unstack().assign(total=lambda x: x.sum(axis=1)).to_string())
     print(f"\nMedian box: {b1['box_bars'].median():.0f} candles, {b1['box_atr'].median():.2f} ATR high")
-    print("\nRobustness by mode x exit across the 6 box settings (net of costs, R = 20% of fill)")
+    print(f"\nRobustness by mode x filter x exit across the {summ['box'].nunique()} box settings (net of costs, R = 20% of fill)")
     print(rob.round(3).to_string(index=False))
     print("\nTop 15 variants by net Rs")
     cols = list(KEYS) + ["trades", "target_%", "stop_%", "win_%", "avg_ret_%", "PF", "max_consec_loss",
