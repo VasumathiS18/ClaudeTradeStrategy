@@ -1,0 +1,12 @@
+# User's hand-marked Darvas boxes (3-min charts). brk = expected signal = close time of the
+# breakout candle (bars labelled by close); box = first..last box candle START times as drawn.
+# Dates were matched from undated screenshots by price and time (2026-12-16 session).
+examples:
+  - {id: S16, symbol: SENSEX, date: 2026-12-16, box: ["11:03", "11:33"], side: PE, brk: "11:39", note: "doji stress box, first example"}
+  - {id: N15, symbol: NIFTY, date: 2026-12-15, box: ["11:39", "12:12"], side: CE, brk: "12:18", note: "EMA along box bottom"}
+  - {id: N14, symbol: NIFTY, date: 2026-12-14, box: ["12:09", "12:21"], side: CE, brk: "12:27", note: "tiny base at the bottom of a sharp fall (V)"}
+  - {id: N11, symbol: NIFTY, date: 2026-12-11, box: ["11:45", "12:12"], side: CE, brk: "12:18", note: "base above rising EMA, big trend day after"}
+  - {id: N10, symbol: NIFTY, date: 2026-12-10, box: ["11:33", "12:15"], side: PE, brk: "12:21", note: "EMA through box, wicks poke above"}
+  - {id: N09, symbol: NIFTY, date: 2026-12-09, box: ["10:48", "11:09"], side: CE, brk: "11:15", note: "base under falling EMA after a drop"}
+  - {id: N08, symbol: NIFTY, date: 2026-12-08, box: ["12:24", "12:54"], side: PE, brk: "13:00", note: "EMA through box, 13:12 spike back inside"}
+  - {id: N07, symbol: NIFTY, date: 2026-12-07, box: ["13:18", "14:39"], side: CE, brk: "14:45", note: "long base, late breakout"}
