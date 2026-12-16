@@ -92,7 +92,11 @@ def breakouts(b: pd.DataFrame, k: float, min_touch: int, p: dict, last: pd.Times
                 if name == "C2" and ((up and l[m] <= top + tol * a) or (dn and h[m] >= bot - tol * a)):
                     conf[name] = t[m]
                     break
-        rows.append({"t_brk": t[i], "opt": "CE" if up else "PE", "spot": c[i], "box_top": top, "box_bot": bot,
+        tracks = {f"{col}": float(b[col].iloc[i - 1]) for col in b.columns if col.startswith("ema_")}
+        tracks.update({f"{col}_d3": float(b[col].iloc[i - 1] - b[col].iloc[max(i - 4, 0)])
+                       for col in b.columns if col.startswith("ema_")})
+        rows.append({**tracks, "close_prev": c[i - 1], "t_brk": t[i], "opt": "CE" if up else "PE", "spot": c[i],
+                     "box_top": top, "box_bot": bot,
                      "box_bars": i - j, "box_atr": (top - bot) / a, "touch_top": tt, "touch_bot": tb,
                      "regime": r, "rel": rel, "t_C1": conf["C1"], "t_C2": conf["C2"],
                      **box_features(o, h, l, c, atr, ema, rsi, j, i, up)})

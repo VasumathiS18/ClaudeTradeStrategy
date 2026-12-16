@@ -89,7 +89,8 @@ def main() -> None:
     reg = pd.read_parquet(raw.parent / "derived" / f"intraday_regime_{a.symbol}.parquet")
     bars = reg[["open", "high", "low", "close", "trend_regime"]].assign(
         atr=reg["natr"] * reg["close"] / 100, ema=reg["close"].ewm(span=20, adjust=False).mean(),
-        rsi=rsi(reg["close"], 14))
+        rsi=rsi(reg["close"], 14),
+        **{f"ema_{n}": reg["close"].ewm(span=n, adjust=False).mean() for n in (5, 9, 13, 20, 21, 34, 50)})
     bars = bars[(bars.index >= start) & (bars.index < end + pd.Timedelta(days=1))]
     files = [f for f in sorted((raw / "options" / a.symbol / "WEEK1").glob("*.parquet"))
              if start - pd.Timedelta(days=4) <= pd.Timestamp(f.stem) <= end]

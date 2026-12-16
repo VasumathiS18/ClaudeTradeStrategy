@@ -33,7 +33,8 @@ def bars_for(symbol: str, date: pd.Timestamp) -> pd.DataFrame:
     b = to_3min(clean_spot(s, days))
     f = classify(b)
     b = b.assign(atr=f["natr"] * b["close"] / 100, trend_regime=f["trend_regime"],
-                 ema=b["close"].ewm(span=20, adjust=False).mean(), rsi=rsi(b["close"], 14))
+                 ema=b["close"].ewm(span=20, adjust=False).mean(), rsi=rsi(b["close"], 14),
+                 **{f"ema_{n}": b["close"].ewm(span=n, adjust=False).mean() for n in (5, 9, 13, 20, 21, 34, 50)})
     return b.loc[date.strftime("%Y-%m-%d")]
 
 
