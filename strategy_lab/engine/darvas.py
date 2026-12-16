@@ -188,7 +188,9 @@ def candidates(b: pd.DataFrame, panel: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                         if key not in sims:
                             o, h, l = (c[x].to_numpy(float) for x in ("open", "high", "low"))
                             e = o[fi] + slip
-                            x = simulate(o, h, l, ts, fi, e, p["stop_pct"], tp, exit_ts, var["tp_buckets"])
+                            xp = tp if isinstance(tp, dict) else {"tp": tp}
+                            x = simulate(o, h, l, ts, fi, e, p["stop_pct"], xp.get("tp"), exit_ts, var["tp_buckets"],
+                                         xp.get("be_at"), xp.get("be_lock", 0.0), xp.get("trail"))
                             sims[key] = (e, pd.Timestamp(ts[x["xi"]]), x["px"] - (slip if x["market"] else 0.0),
                                          x["reason"], x["reach"])
                         e, xt, xp, why, reach = sims[key]

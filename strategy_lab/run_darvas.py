@@ -19,7 +19,9 @@ from strategy_lab.config import CONFIG_DIR, load_settings, root_path
 from strategy_lab.data.expiry import SPECIAL_SESSIONS
 from strategy_lab.engine.darvas import candidates
 from strategy_lab.engine.option_trade import select, size_and_cost
+from strategy_lab.data.fetch import load_intraday
 from strategy_lab.indicators.core import rsi
+from strategy_lab.regimes.intraday import classify, clean_spot, to_3min
 from strategy_lab.run_options_strategy import day_tags
 
 KEYS = ("box", "mode", "filter", "exit")
@@ -40,6 +42,36 @@ def _work(args):
         except Exception as e:
             print(f"  skip {d.date()}: {e!r}", flush=True)
     return out
+
+
+def load_bars(symbol: str, start: pd.Timestamp, end: pd.Timestamp, raw) -> pd.DataFrame:
+    """3-min spot bars with natr and trend_regime: the cached regime file when it covers the window,
+    else built from 1-min spot (trend / vol only; ATR, EMAs warm up from 60 days earlier)."""
+    path = raw.parent / "derived" / f"intraday_regime_{symbol}.parquet"
+    if path.exists():
+        reg = pd.read_parquet(path)
+        if reg.index.min() <= start and reg.index.max() >= end:
+            return reg
+    s = load_intraday(symbol, refresh=False)
+    days = pd.DatetimeIndex(sorted(set(s.index.normalize())))
+    days = days[(days >= start - pd.Timedelta(days=60)) & (days <= end + pd.Timedelta(days=1))
+                & (days.dayofweek < 5) & ~days.isin(pd.DatetimeIndex(list(SPECIAL_SESSIONS)))]
+    return classify(to_3min(clean_spot(s, days)))
+
+
+def add_half_exits(cand: pd.DataFrame, halves: dict) -> pd.DataFrame:
+    """Half the position exits like leg A, half like leg B (same entry). Exit time = the later leg,
+    exit price = mean of the two (costs then use one round trip: a slight underestimate)."""
+    k = ["date", "box", "mode", "brk_no", "t_sig"]
+    out = [cand]
+    for name, (la, lb) in halves.items():
+        a = cand[cand["exit"] == la].set_index(k)
+        b = cand[cand["exit"] == lb].set_index(k)[["exit_px", "exit_time", "reason"]]
+        j = a.join(b, rsuffix="_b", how="inner")
+        out.append(j.assign(exit=name, exit_px=(j["exit_px"] + j["exit_px_b"]) / 2,
+                            exit_time=np.maximum(j["exit_time"], j["exit_time_b"]),
+                            reason=j["reason"] + "+" + j["reason_b"]).reset_index()[cand.columns])
+    return pd.concat(out, ignore_index=True)
 
 
 def _streak(x: np.ndarray) -> int:
@@ -73,6 +105,7 @@ def main() -> None:
     ap.add_argument("--symbol", default="NIFTY")
     ap.add_argument("--start", default="2026-01-01")
     ap.add_argument("--end", default="2026-12-14")
+    ap.add_argument("--filters", default=None, help="comma list of filter names from darvas.yaml")
     ap.add_argument("--modes", default=None, help="comma list, e.g. CTONLY,CTONLY_C1 (default: all in yaml)")
     ap.add_argument("--capital", type=float, default=100_000, help="account size for the % report")
     a = ap.parse_args()
@@ -82,11 +115,16 @@ def main() -> None:
     p = cfg["params"]
     if a.modes:
         cfg["variants"]["modes"] = a.modes.split(",")
+    if a.filters:
+        cfg["variants"]["filters"] = {k: v for k, v in cfg["variants"]["filters"].items() if k in a.filters.split(",")}
     chg = settings["options"]["charges"]
     start, end = pd.Timestamp(a.start), pd.Timestamp(a.end)
     mid = pd.Timestamp(f"{start.year}-07-01") if start.year == end.year else start + (end - start) / 2
     raw = root_path(settings["paths"]["raw_dir"])
-    reg = pd.read_parquet(raw.parent / "derived" / f"intraday_regime_{a.symbol}.parquet")
+    p["lot_size"] = settings["options"]["underlyings"][a.symbol]["lot_size"]
+    if isinstance(p["slippage_pts"], dict):
+        p["slippage_pts"] = p["slippage_pts"][a.symbol]
+    reg = load_bars(a.symbol, start, end, raw)
     bars = reg[["open", "high", "low", "close", "trend_regime"]].assign(
         atr=reg["natr"] * reg["close"] / 100, ema=reg["close"].ewm(span=20, adjust=False).mean(),
         rsi=rsi(reg["close"], 14),
@@ -108,11 +146,15 @@ def main() -> None:
                     seen.add(d)
                     parts.append(c)
     cand = pd.concat([c for c in parts if not c.empty], ignore_index=True)
+    cand = add_half_exits(cand, cfg["variants"].get("half_exits", {}))
     filters = cfg["variants"].get("filters", {"none": "box_bars >= 0"})
     sel = []
     for fname, expr in filters.items():
-        cf = cand.assign(filter=fname)
-        sel.append(select(cf, cf.eval(expr).to_numpy(bool), p["max_trades_per_day"], KEYS))
+        cf = cand[cand.eval(expr).to_numpy(bool)].assign(filter=fname)
+        if cfg["variants"].get("union_box"):            # a signal from any box setting, once
+            cf = pd.concat([cf, cf.sort_values("box").drop_duplicates(["date", "mode", "t_sig", "opt", "exit"])
+                            .assign(box="ANY")], ignore_index=True)
+        sel.append(select(cf, None, p["max_trades_per_day"], KEYS))
     t = size_and_cost(pd.concat(sel, ignore_index=True), p["capital"], p["lot_size"], chg, p["stop_pct"])
     t["expiry_day"] = t["date"].map(day_tags(a.symbol)["expiry_day"]).fillna(False).astype(bool)
 

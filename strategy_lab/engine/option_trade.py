@@ -15,14 +15,28 @@ from strategy_lab.engine.options_intraday import costs
 
 
 def simulate(o, h, l, ts, fi: int, e: float, stop_pct: float, tp: float | None,
-             exit_ts: np.datetime64, levels) -> dict:
+             exit_ts: np.datetime64, levels, be_at: float | None = None, be_lock: float = 0.0,
+             trail: float | None = None) -> dict:
+    """Optional stop management, from the highest high of bars BEFORE the current one (fill bar
+    excluded, so no intra-bar look-ahead): once that peak >= fill x (1 + be_at) the stop moves up to
+    fill x (1 + be_lock); with `trail` it then follows peak x (1 - trail). The stop only moves up."""
     te = int(np.searchsorted(ts, exit_ts))
     oo, hh, ll = o[fi:te], h[fi:te], l[fi:te]
     n = len(oo)
-    stop = e * (1 - stop_pct)
+    stop0 = e * (1 - stop_pct)
+    stop = np.full(n, stop0)
+    if be_at is not None and n > 1:
+        hx = hh.copy()
+        hx[0] = -np.inf
+        peak = np.concatenate([[-np.inf], np.maximum.accumulate(hx)[:-1]])
+        on = peak >= e * (1 + be_at)
+        lvl = np.where(on, e * (1 + be_lock), stop0)
+        if trail is not None:
+            lvl = np.where(on, np.maximum(lvl, peak * (1 - trail)), lvl)
+        stop = np.maximum(stop0, np.maximum.accumulate(lvl))
     hit_s = ll <= stop
     ks = int(np.argmax(hit_s)) if hit_s.any() else n
-    # highest TP level reached on the HOLD path (before the stop bar; the stop bar counts first)
+    # highest TP level reached on the path before the stop bar (the stop bar counts first)
     path_hi = hh[1:ks].max() if ks > 1 else -np.inf
     reach = max([lv for lv in levels if path_hi >= e * (1 + lv)], default=0.0)
     kt = n
@@ -31,8 +45,9 @@ def simulate(o, h, l, ts, fi: int, e: float, stop_pct: float, tp: float | None,
         hit_t[:1] = False
         kt = int(np.argmax(hit_t)) if hit_t.any() else n
     if ks < n and ks <= kt:
-        px = oo[ks] if (ks > 0 and oo[ks] <= stop) else stop
-        return {"xi": fi + ks, "px": px, "reason": "stop", "market": True, "reach": reach}
+        px = oo[ks] if (ks > 0 and oo[ks] <= stop[ks]) else stop[ks]
+        why = "stop" if stop[ks] <= stop0 + 1e-9 else ("breakeven" if stop[ks] <= e * (1 + be_lock) + 1e-9 else "trail")
+        return {"xi": fi + ks, "px": px, "reason": why, "market": True, "reach": reach}
     if kt < n:
         tgt = e * (1 + tp)
         return {"xi": fi + kt, "px": oo[kt] if oo[kt] >= tgt else tgt, "reason": "target", "market": False,

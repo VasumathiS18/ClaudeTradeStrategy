@@ -14,21 +14,32 @@ params:
   max_trades_per_day: 3
   stop_pct: 0.20                # SL = 20% of premium = 1R
   capital: 25000                # per trade, whole lots of lot_size
-  lot_size: 65
-  slippage_pts: 0.5
+  lot_size: 65                  # overridden per symbol from settings.yaml (NIFTY 65, SENSEX 20)
+  slippage_pts: {NIFTY: 0.5, SENSEX: 1.5}   # per side; SENSEX premiums ~3x NIFTY's
 
 variants:
   height_atr: [1.0, 1.5, 2.0]   # box height (body to body) <= k x ATR(14, 3-min)
   min_touch: [1]                # touches add nothing once pokes are allowed (T1 = T2 in every run)
   poke: [1, 2]                  # candle bodies allowed to stick out on each side (wicks always may)
   margin: [0.25, 0.5]           # breakout close must clear the edge by this x ATR; smaller = poke, box stays
-  modes: [ALL, NO_CT]           # run --modes ... for the regime / confirmation modes
+  modes: [ALL]                  # run --modes ... for the regime / confirmation modes
+  union_box: true               # also trade a pseudo box 'ANY' = a signal from any box setting, once
   # "stress box" filters learned from the user's examples: SENSEX 16-Dec-2026 PE, NIFTY 15-Dec-2026 CE (pandas eval)
   filters:
     none: "box_bars >= 0"
     stress: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3"
     # FINAL (fixed on 2026: chosen on Jan-Jun, held on Jul-Dec): stress box + fast/slow EMA track agrees with the side
     stress_track_9_21: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21))"
+    # FINAL v2 (2026, more trades): looser stress (body <= 0.7, ATR ratio <= 1.0), still >= 3 EMA crosses + 9/21 track
+    stress_loose_track: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21))"
     stress_track_13_34: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_13 > ema_34) or (opt == 'PE' and ema_13 < ema_34))"
-  exits: {"1:1.5 (TP30)": 0.30, "1:2 (TP40)": 0.40, "1:2.5 (TP50)": 0.50, "1:3 (TP60)": 0.60, "HOLD (no TP)": null}
+  exits:
+    "1:1 (TP20)": 0.20
+    "1:1.5 (TP30)": 0.30
+    "1:2 (TP40)": 0.40
+    "1:3 (TP60)": 0.60
+    "HOLD (no TP)": null
+    "TRAIL 20/20": {tp: null, be_at: 0.20, trail: 0.20}   # after +20%, stop follows the peak -20% (never below entry)
+  half_exits:
+    "HALF TP20 + TRAIL": ["1:1 (TP20)", "TRAIL 20/20"]       # book half at +20%, trail the rest
   tp_buckets: [0.30, 0.40, 0.50, 0.60]
