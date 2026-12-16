@@ -106,15 +106,19 @@ Every choice not fixed by the brief is recorded here. All numeric values live in
 | B5 | Targets | TP30/40/50/60 each a separate variant plus HOLD (stop or 15:15). "Reach" buckets: each HOLD trade counted once at the highest TP level touched before its exit. |
 | B6 | Min 1 trade/day | Cannot be forced; days without a signal have no trade. Max 3 fills a day, one position at a time. |
 
-## Strategy 3 — Darvas box breakout (config/darvas.yaml, engine/darvas.py, run_darvas.py; user spec 2026-12-16)
+## Strategy 3 — Darvas box + intraday trend regime (config/darvas.yaml v2, engine/darvas.py, run_darvas.py; user spec 2026-12-16)
+Self-contained signal logic (no ORB / candle-pattern code); only the generic option trade mechanics are shared (engine/option_trade.py).
 | # | Item | Default chosen |
 |---|---|---|
-| X1 | Chart | NIFTY **spot** 3-min (resampled from 1-min), same session only (no box spans two days). |
-| X2 | "Tight range" (not defined in the brief) | Box height (max high − min low, wicks included) ≤ T % of the box's mid price, grid T = 0.10 / 0.15 / 0.20 % (≈ 25th / 50th / 70th percentile of 5-candle ranges, Dec-2025..Dec-2026). Box = the **longest** tight run of ≥ 5 consecutive candles ending just before the breakout bar. |
-| X3 | Breakout | 3-min **close** above box top → CE, below box bottom → PE; a wick outside with the close inside is no signal. After a breakout the next box is built only from later candles. Signal close ≤ 14:45. |
-| X4 | Volume spike (spot index has no volume) | Volume of the **traded option** contract: breakout-bar 3-min volume ÷ average 3-min volume over the box candles. Variants: none, ≥ 1.5×, ≥ 2×. Futures volume would need a separate download. |
-| X5 | Contract & trade | As ORB (B4/B5): ITM-1 weekly at the signal minute, buy next 1-min open + 0.5 pt; SL −20 % of fill; TP +30/40/50/60 % (RR 1:1.5 … 1:3) + HOLD reference; same 1-min bar touching both = stop; time exit 15:15; one position at a time, max 3 trades/day; ₹25k per trade in whole lots of 65; full costs. |
-| X6 | Window | First run: last year, 2025-12-15 .. 2026-12-14 (246 sessions). |
+| X1 | Chart | NIFTY spot 3-min bars and ATR(14) / trend_regime from regimes/intraday.py (same session only). |
+| X2 | Box (v2, replaces fixed %-width v1) | Last 10 down to 5 candles; the **largest** qualifying window is the box. Edges = highest / lowest candle **body**, so wicks may extend beyond. Height <= k x ATR at the last box candle, grid k = 1.0 / 1.5 / 2.0. Touch = wick within 0.1 ATR of an edge or beyond it; grid min touches per edge = 1 (none required) / 2. |
+| X3 | Breakout | 3-min close beyond the box body edge -> CE (up) / PE (down); next box only from later candles; close <= 14:45. |
+| X4 | Regime relation | trend_regime of the last box candle (known before the breakout): with = up & UP or down & DOWN; counter = up & DOWN or down & UP; neutral = SIDEWAYS / warm-up. |
+| X5 | Confirmation (user: "wait for confirmation" on counter-trend breaks) | C1 follow-through: a close beyond the breakout candle's high (low) within 3 candles. C2 retest-hold: a candle back to the box edge (within 0.1 ATR) that closes outside the box, within 5 candles. A close back inside the box first = failed, no trade. Entry at the confirming close. |
+| X6 | Modes | ALL, WITH (with-trend only), NO_CT (skip counter), ALL_C1/C2 (confirm every break), CT_C1/C2 (confirm counter-trend, others immediate), CTONLY_C1/C2 (counter-trend only, confirmed). |
+| X7 | Volume | Dropped in v2: the v1 option-volume spike filter (1.5x / 2x box average) did not improve any variant. |
+| X8 | Contract & trade | ITM-1 weekly at the entry minute, buy next 1-min open + 0.5 pt; SL -20 % of fill; TP +30/40/50/60 % (RR 1:1.5 .. 1:3) + HOLD reference; same bar touching both = stop; time exit 15:15; one position at a time, max 3 trades/day; Rs 25k per trade in lots of 65; full costs. |
+| X9 | Window | Last year, 2025-12-15 .. 2026-12-14 (246 sessions); halves split at 2026-06-15. |
 
 ## ORB rule learning and capital scaling (run_orb_rules.py, analytics/portfolio.py)
 | # | Item | Choice |
