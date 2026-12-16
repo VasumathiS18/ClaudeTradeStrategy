@@ -153,6 +153,38 @@ def entry_time(s: pd.Series, mode: str):
     return cf if s["rel"] == "counter" else s["t_brk"]        # CT_C1 / CT_C2
 
 
+def _clv(c: float, h: float, l: float) -> float:
+    return (c - l) / (h - l) if h > l else 0.5
+
+
+def option_candle(series: dict, atm: pd.Series, b: pd.DataFrame, t_brk: pd.Timestamp, opt: str) -> dict:
+    """How the ATM CE and PE candles closed on the breakout candle, next to the spot candle.
+
+    opt_clv_dir   options close-location toward the trade: mean of CE close-location and (1 - PE close-location)
+                  for a CE trade (mirror for PE); 1 = options closed at the extreme in the trade's direction
+    clv_gap_dir   opt_clv_dir minus the spot candle's close-location toward the trade
+    """
+    nan = {"opt_clv_dir": np.nan, "clv_gap_dir": np.nan}
+    t0 = t_brk - 3 * ONE_MIN                                  # bar labelled by close: 1-min bars t0 .. t_brk-1
+    k = atm.asof(t0)
+    if not np.isfinite(k) or t_brk not in b.index:
+        return nan
+    v = {}
+    for side in ("CE", "PE"):
+        g = series.get((side, k))
+        if g is None:
+            return nan
+        g = g.loc[t0:t_brk - ONE_MIN]
+        if len(g) == 0:
+            return nan
+        v[side] = _clv(g["close"].iloc[-1], g["high"].max(), g["low"].min())
+    bull = (v["CE"] + 1 - v["PE"]) / 2
+    r = b.loc[t_brk]
+    sc = _clv(r["close"], r["high"], r["low"])
+    o_dir, s_dir = (bull, sc) if opt == "CE" else (1 - bull, 1 - sc)
+    return {"opt_clv_dir": o_dir, "clv_gap_dir": o_dir - s_dir}
+
+
 def candidates(b: pd.DataFrame, panel: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     p, var = cfg["params"], cfg["variants"]
     date = b.index[0].normalize()
@@ -189,6 +221,7 @@ def candidates(b: pd.DataFrame, panel: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                     iv = c["iv"] if "iv" in c else None
                     iv_chg = (float(iv.asof(s["t_brk"] - ONE_MIN) - iv.asof(s["t_brk"] - 3 * ONE_MIN))
                               if iv is not None else np.nan)
+                    oc = option_candle(series, atm, b, s["t_brk"], s["opt"])
                     for ex, tp in var["exits"].items():
                         key = (s["opt"], strike, fi, ex)            # same entry -> same path
                         if key not in sims:
@@ -201,6 +234,6 @@ def candidates(b: pd.DataFrame, panel: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                                          x["reason"], x["reach"])
                         e, xt, xp, why, reach = sims[key]
                         rows.append({"date": date, "box": box, "mode": mode, "exit": ex, "brk_no": n, **s.to_dict(),
-                                     "iv_brk_chg": iv_chg, "t_sig": te, "strike": strike, "fill_time": pd.Timestamp(ts[fi]), "fill_px": e,
+                                     "iv_brk_chg": iv_chg, **oc, "t_sig": te, "strike": strike, "fill_time": pd.Timestamp(ts[fi]), "fill_px": e,
                                      "exit_time": xt, "exit_px": xp, "reason": why, "reach": reach})
     return pd.DataFrame(rows)
