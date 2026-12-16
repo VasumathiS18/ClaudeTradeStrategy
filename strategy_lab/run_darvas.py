@@ -71,7 +71,7 @@ def row(t: pd.DataFrame, mid: pd.Timestamp) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--symbol", default="NIFTY")
-    ap.add_argument("--start", default="2025-12-15")
+    ap.add_argument("--start", default="2026-01-01")
     ap.add_argument("--end", default="2026-12-14")
     ap.add_argument("--modes", default=None, help="comma list, e.g. CTONLY,CTONLY_C1 (default: all in yaml)")
     ap.add_argument("--capital", type=float, default=100_000, help="account size for the % report")
@@ -84,7 +84,7 @@ def main() -> None:
         cfg["variants"]["modes"] = a.modes.split(",")
     chg = settings["options"]["charges"]
     start, end = pd.Timestamp(a.start), pd.Timestamp(a.end)
-    mid = start + (end - start) / 2
+    mid = pd.Timestamp(f"{start.year}-07-01") if start.year == end.year else start + (end - start) / 2
     raw = root_path(settings["paths"]["raw_dir"])
     reg = pd.read_parquet(raw.parent / "derived" / f"intraday_regime_{a.symbol}.parquet")
     bars = reg[["open", "high", "low", "close", "trend_regime"]].assign(

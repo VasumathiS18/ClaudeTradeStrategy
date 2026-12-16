@@ -19,20 +19,16 @@ params:
 
 variants:
   height_atr: [1.0, 1.5, 2.0]   # box height (body to body) <= k x ATR(14, 3-min)
-  min_touch: [1, 2]             # candles touching each edge (1 = no extra requirement)
+  min_touch: [1]                # touches add nothing once pokes are allowed (T1 = T2 in every run)
   poke: [1, 2]                  # candle bodies allowed to stick out on each side (wicks always may)
   margin: [0.25, 0.5]           # breakout close must clear the edge by this x ATR; smaller = poke, box stays
   modes: [ALL, NO_CT]           # run --modes ... for the regime / confirmation modes
   # "stress box" filters learned from the user's examples: SENSEX 16-Dec-2026 PE, NIFTY 15-Dec-2026 CE (pandas eval)
   filters:
     none: "box_bars >= 0"
-    compress: "body_mean_atr <= 0.6 and atr_ratio <= 0.95"
-    balance: "ema_in_box and ema_cross >= 3"
-    strong_brk: "brk_body_atr >= 1.0"
-    continue: "impulse_atr > 0"
-    long_box: "box_bars >= 8"
     stress: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3"
-    stress_strong: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and brk_body_atr >= 1.0"
-    two_examples: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and impulse_atr > 0 and box_bars >= 8"   # what SENSEX 16-Dec PE and NIFTY 15-Dec CE share
+    # FINAL (fixed on 2026: chosen on Jan-Jun, held on Jul-Dec): stress box + fast/slow EMA track agrees with the side
+    stress_track_9_21: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21))"
+    stress_track_13_34: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_13 > ema_34) or (opt == 'PE' and ema_13 < ema_34))"
   exits: {"1:1.5 (TP30)": 0.30, "1:2 (TP40)": 0.40, "1:2.5 (TP50)": 0.50, "1:3 (TP60)": 0.60, "HOLD (no TP)": null}
   tp_buckets: [0.30, 0.40, 0.50, 0.60]
