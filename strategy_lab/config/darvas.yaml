@@ -23,7 +23,7 @@ variants:
   poke: [1, 2]                  # candle bodies allowed to stick out on each side (wicks always may)
   margin: [0.25, 0.5]           # breakout close must clear the edge by this x ATR; smaller = poke, box stays
   modes: [ALL, NO_CT]           # run --modes ... for the regime / confirmation modes
-  # "stress box" filters learned from the user's 16-Dec-2026 SENSEX example (pandas eval on breakout features)
+  # "stress box" filters learned from the user's examples: SENSEX 16-Dec-2026 PE, NIFTY 15-Dec-2026 CE (pandas eval)
   filters:
     none: "box_bars >= 0"
     compress: "body_mean_atr <= 0.6 and atr_ratio <= 0.95"
@@ -33,6 +33,6 @@ variants:
     long_box: "box_bars >= 8"
     stress: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3"
     stress_strong: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and brk_body_atr >= 1.0"
-    user_example: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and brk_body_atr >= 1.0 and impulse_atr > 0 and box_bars >= 8"
+    two_examples: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and impulse_atr > 0 and box_bars >= 8"   # what SENSEX 16-Dec PE and NIFTY 15-Dec CE share
   exits: {"1:1.5 (TP30)": 0.30, "1:2 (TP40)": 0.40, "1:2.5 (TP50)": 0.50, "1:3 (TP60)": 0.60, "HOLD (no TP)": null}
   tp_buckets: [0.30, 0.40, 0.50, 0.60]
