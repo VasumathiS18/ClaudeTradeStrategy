@@ -37,6 +37,12 @@ variants:
     slt_gap05: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.05"
     slt_gap08: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.08"
     slt_gap10: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.10"
+    # option-chart check: implied vol of the traded contract must not rise across the breakout candle (vol points)
+    slt_iv00: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21)) and not (iv_brk_chg > 0.0)"
+    slt_iv02: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21)) and not (iv_brk_chg > 0.2)"
+    slt_iv05: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21)) and not (iv_brk_chg > 0.5)"
+    slt_gap05_iv02: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.05 and not (iv_brk_chg > 0.2)"
+    slt_gap05_iv00: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.05 and not (iv_brk_chg > 0.0)"
     stress_track_13_34: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_13 > ema_34) or (opt == 'PE' and ema_13 < ema_34))"
   exits:
     "1:1 (TP20)": 0.20

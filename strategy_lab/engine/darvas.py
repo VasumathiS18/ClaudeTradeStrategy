@@ -185,6 +185,10 @@ def candidates(b: pd.DataFrame, panel: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                     fi = int(np.searchsorted(ts, np.datetime64(te)))
                     if fi >= len(ts):
                         continue
+                    # IV of the traded contract across the breakout candle (1-min bars t_brk-3 .. t_brk-1)
+                    iv = c["iv"] if "iv" in c else None
+                    iv_chg = (float(iv.asof(s["t_brk"] - ONE_MIN) - iv.asof(s["t_brk"] - 3 * ONE_MIN))
+                              if iv is not None else np.nan)
                     for ex, tp in var["exits"].items():
                         key = (s["opt"], strike, fi, ex)            # same entry -> same path
                         if key not in sims:
@@ -197,6 +201,6 @@ def candidates(b: pd.DataFrame, panel: pd.DataFrame, cfg: dict) -> pd.DataFrame:
                                          x["reason"], x["reach"])
                         e, xt, xp, why, reach = sims[key]
                         rows.append({"date": date, "box": box, "mode": mode, "exit": ex, "brk_no": n, **s.to_dict(),
-                                     "t_sig": te, "strike": strike, "fill_time": pd.Timestamp(ts[fi]), "fill_px": e,
+                                     "iv_brk_chg": iv_chg, "t_sig": te, "strike": strike, "fill_time": pd.Timestamp(ts[fi]), "fill_px": e,
                                      "exit_time": xt, "exit_px": xp, "reason": why, "reach": reach})
     return pd.DataFrame(rows)
