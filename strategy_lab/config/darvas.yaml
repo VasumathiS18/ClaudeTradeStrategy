@@ -1,0 +1,21 @@
+strategy_id: darvas
+name: Intraday Darvas box breakout on NIFTY spot 3-min, traded with ITM-1 weekly CE or PE
+version: "1.0"
+
+params:
+  chart_min: 3
+  min_bars: 5                   # box = at least 5 consecutive 3-min candles
+  strike_itm: 1
+  last_signal: "14:45"          # breakout bar close at or before this
+  exit_time: "15:15"
+  max_trades_per_day: 3
+  stop_pct: 0.20                # SL = 20% of premium = 1R
+  capital: 25000                # per trade, whole lots of lot_size
+  lot_size: 65
+  slippage_pts: 0.5
+
+variants:
+  tight_pct: [0.10, 0.15, 0.20]        # box height <= this % of spot (~25th / 50th / 70th pct of 5-candle ranges, 2026)
+  volume: {none: null, V1.5: 1.5, V2: 2.0}   # breakout-bar option volume >= k x box-average volume
+  exits: {"1:1.5 (TP30)": 0.30, "1:2 (TP40)": 0.40, "1:2.5 (TP50)": 0.50, "1:3 (TP60)": 0.60, "HOLD (no TP)": null}
+  tp_buckets: [0.30, 0.40, 0.50, 0.60]

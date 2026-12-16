@@ -68,6 +68,7 @@ cleanly separable for the selector), and net-of-cost columns on `trades`.
 2b. Edge-stability study (pre vs post 2020) → test window = 2020-12 onwards  ✅
 3. Strategy #1: daily/weekly filter as bias + 3-min intraday trigger, replayed on ITM weekly calls  ✅ first run (opt01, run_options_strategy.py) — no robust edge yet
    (20% premium SL, ₹25k per trade, max 3 trades/day) → trades + metrics + 3 annotated trades
+3c. Strategy 3: intraday Darvas box breakout (run_darvas.py) ✅ last-year run 2025-12..2026-12 — no edge (best of 45 variants PF 1.03)
 4. Grid, walk-forward (inside 2020-12+), DB, selector, reports, tests, README
 
 Defaults for unspecified items: see `ASSUMPTIONS.md`.

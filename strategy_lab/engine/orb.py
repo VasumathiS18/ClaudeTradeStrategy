@@ -131,12 +131,13 @@ def candidates(spot1: pd.DataFrame, bars3: pd.DataFrame, panel: pd.DataFrame, cf
     return pd.DataFrame(rows)
 
 
-def select(cand: pd.DataFrame, take: np.ndarray | None = None, max_trades: int = 3) -> pd.DataFrame:
-    """Apply the trading state to candidates: signals in time order per (date, window, mode, exit);
+def select(cand: pd.DataFrame, take: np.ndarray | None = None, max_trades: int = 3,
+           keys: tuple = ("window", "mode", "exit")) -> pd.DataFrame:
+    """Apply the trading state to candidates: signals in time order per (date, *keys);
     a signal is taken if `take` allows it, nothing is open at its time and < max_trades filled today."""
     c = cand.assign(_take=True if take is None else take).sort_values(
-        ["window", "mode", "exit", "date", "t_sig"], kind="stable")
-    key = (c["window"] + "|" + c["mode"] + "|" + c["exit"] + "|" + c["date"].astype(str)).to_numpy()
+        [*keys, "date", "t_sig"], kind="stable")
+    key = c[list(keys)].astype(str).agg("|".join, axis=1).str.cat(c["date"].astype(str), sep="|").to_numpy()
     t_sig = c["t_sig"].to_numpy()
     t_exit = c["exit_time"].to_numpy()
     ok = c["_take"].to_numpy()
