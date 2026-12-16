@@ -28,6 +28,7 @@ Modes     which breakouts become entries, and when:
             NO_CT       skip counter-trend
             ALL_C1/C2   every breakout, after confirmation
             CT_C1/C2    counter-trend after confirmation, others at the breakout close (user idea)
+            CTONLY      counter-trend only, at the breakout close
             CTONLY_C1/C2 counter-trend only, after confirmation (isolates the idea)
 Contract  ITM-1 at the entry minute (CE = ATM - step, PE = ATM + step), fixed for the trade.
 """
@@ -37,7 +38,7 @@ import pandas as pd
 from strategy_lab.engine.option_trade import simulate
 
 ONE_MIN = pd.Timedelta(minutes=1)
-MODES = ["ALL", "WITH", "NO_CT", "ALL_C1", "ALL_C2", "CT_C1", "CT_C2", "CTONLY_C1", "CTONLY_C2"]
+MODES = ["ALL", "WITH", "NO_CT", "CTONLY", "ALL_C1", "ALL_C2", "CT_C1", "CT_C2", "CTONLY_C1", "CTONLY_C2"]
 
 
 def breakouts(b: pd.DataFrame, k: float, min_touch: int, p: dict, last: pd.Timestamp) -> pd.DataFrame:
@@ -100,6 +101,8 @@ def entry_time(s: pd.Series, mode: str):
         return s["t_brk"] if s["rel"] == "with" else None
     if mode == "NO_CT":
         return s["t_brk"] if s["rel"] != "counter" else None
+    if mode == "CTONLY":
+        return s["t_brk"] if s["rel"] == "counter" else None
     cf = s["t_" + mode[-2:]]
     cf = None if pd.isna(cf) else cf
     if mode.startswith("ALL_"):

@@ -72,12 +72,15 @@ def main() -> None:
     ap.add_argument("--symbol", default="NIFTY")
     ap.add_argument("--start", default="2025-12-15")
     ap.add_argument("--end", default="2026-12-14")
+    ap.add_argument("--modes", default=None, help="comma list, e.g. CTONLY,CTONLY_C1 (default: all in yaml)")
     ap.add_argument("--capital", type=float, default=100_000, help="account size for the % report")
     a = ap.parse_args()
 
     settings = load_settings()
     cfg = yaml.safe_load(open(CONFIG_DIR / "darvas.yaml", encoding="utf-8"))
     p = cfg["params"]
+    if a.modes:
+        cfg["variants"]["modes"] = a.modes.split(",")
     chg = settings["options"]["charges"]
     start, end = pd.Timestamp(a.start), pd.Timestamp(a.end)
     mid = start + (end - start) / 2
@@ -113,7 +116,7 @@ def main() -> None:
                 median_net_rs=("net_rs", "median"), median_R_H1=("avg_R_H1", "median"), median_R_H2=("avg_R_H2", "median"))
            .reset_index())
     # each breakout by regime relation x entry timing (immediate vs confirmed), before the trading state
-    diag = cand[cand["mode"].isin(["ALL", "ALL_C1", "ALL_C2"])].copy()
+    diag = cand[cand["mode"].isin(["ALL", "ALL_C1", "ALL_C2", "CTONLY", "CTONLY_C1", "CTONLY_C2"])].copy()
     diag = size_and_cost(diag, p["capital"], p["lot_size"], chg, p["stop_pct"])
     by_reg = (diag.groupby(["exit", "box", "mode", "rel"])["R_net"].agg(["size", "mean"]).round(3)
               .unstack("rel"))
@@ -150,6 +153,8 @@ def main() -> None:
     print(summ.sort_values("net_rs", ascending=False).head(15)[cols].round(2).to_string(index=False))
     print("\nEvery breakout, avg R net by regime relation (1:2 TP40 exit; columns = size / mean)")
     print(by_reg.loc["1:2 (TP40)"].to_string())
+    print("\nAll variants")
+    print(summ[cols + ["avg_R", "CE", "PE", "best_rs", "worst_rs", "avg_rs"]].round(2).to_string(index=False))
     print(f"\nReport: {out}")
 
 

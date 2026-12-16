@@ -20,6 +20,6 @@ params:
 variants:
   height_atr: [1.0, 1.5, 2.0]   # box height (body to body) <= k x ATR(14, 3-min)
   min_touch: [1, 2]             # candles touching each edge (1 = no extra requirement)
-  modes: [ALL, WITH, NO_CT, ALL_C1, ALL_C2, CT_C1, CT_C2, CTONLY_C1, CTONLY_C2]
+  modes: [ALL, WITH, NO_CT, CTONLY, ALL_C1, ALL_C2, CT_C1, CT_C2, CTONLY_C1, CTONLY_C2]
   exits: {"1:1.5 (TP30)": 0.30, "1:2 (TP40)": 0.40, "1:2.5 (TP50)": 0.50, "1:3 (TP60)": 0.60, "HOLD (no TP)": null}
   tp_buckets: [0.30, 0.40, 0.50, 0.60]
