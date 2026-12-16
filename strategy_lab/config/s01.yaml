@@ -1,0 +1,33 @@
+strategy_id: s01
+name: MTF Trend Pullback / Base Breakout
+version: "1.0"
+module: strategy_lab.strategies.s01_mtf_pullback_breakout
+class: MTFPullbackBreakout
+
+params:
+  setup_b_enabled: false
+  rsi_len: 14
+  rsi_oversold: 40
+  oversold_lookback_weeks: 3
+  atr_len: 14
+  atr_sl_mult: 1.0
+  chandelier_mult: 3.0
+  chandelier_len: 22
+  trail_activation_R: 0.0
+  base_min_bars: 5
+  pivot_left: 2
+  pivot_right: 2
+  max_dd_from_ath: 0.15
+  entry_mode: next_open            # next_open | stop_order
+
+grid:
+  rsi_oversold: [30, 35, 40, 45]
+  oversold_lookback_weeks: [1, 3, 5]
+  atr_len: [14, 20]
+  atr_sl_mult: [1.0, 1.5, 1.8, 2.0]
+  chandelier_mult: [2.5, 3.0, 3.5]
+  base_min_bars: [5, 6]
+  pivot_lr: [[2, 2], [3, 3]]       # expands to pivot_left / pivot_right
+  max_dd_from_ath: [0.10, 0.15, 0.20]
+  entry_mode: [next_open, stop_order]
+  trail_activation_R: [0.0, 1.0]

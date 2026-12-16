@@ -1,0 +1,28 @@
+strategy_id: opt01
+name: Intraday 3-min base breakout on the ITM-1 weekly call (Strategy #1 trigger, option buying)
+version: "1.0"
+
+params:
+  symbol: NIFTY
+  strike_itm: 1                 # chart and trade the ATM - 1 step call
+  reanchor_steps: 2             # switch the chart to the new ITM-1 strike when ATM moves >= 2 steps
+  chart_min: 3
+  decline_lookback: 5           # reversal candle low must be the lowest of the 5 candles before it
+  base_min_bars: 5
+  first_signal: "09:30"         # earliest signal bar close (needs 5 prior candles for the decline rule)
+  last_signal: "14:30"          # no new signals or open orders after this
+  exit_time: "15:15"
+  max_trades_per_day: 3         # filled entries
+  stop_pct: 0.20                # below the trade's own fill
+  limit_valid_min: 30           # limit order lifetime (10 x 3-min candles), capped at last_signal
+  capital: 25000
+  lot_size: 65
+  slippage_pts: 0.5             # per side on market-type fills (market entry, stop, time exit)
+  pcr_low_threshold: 0.689      # 20th percentile of chain PCR (ATM+-10) in 2020-12..2023 only
+
+variants:
+  entries: {MKT: 0.0, L5: 0.05, L10: 0.10, L15: 0.15}       # discount below the signal close
+  exits: [A_hold, B_be_trail, C_1R, C_2R, C_3R, D_chandelier]
+  signal_filters: [none, pcr, trend, pcr+trend]               # change which signals are taken
+  day_filters: [G0_all, G1_gate, G2_daily_signal]           # x {expiry day kept, skipped}
+  chandelier: {len: 22, mult: 3.0}                          # on the 3-min premium chart

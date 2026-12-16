@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+strategy_lab/data/raw/
+strategy_lab/store/*.db
+reports/
+.pytest_cache/
+logs/

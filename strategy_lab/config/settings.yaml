@@ -1,0 +1,78 @@
+symbols:
+  NIFTY:  {security_id: "13", exchange_segment: IDX_I, instrument_type: INDEX, master_symbol: NIFTY}
+  SENSEX: {security_id: "51", exchange_segment: IDX_I, instrument_type: INDEX, master_symbol: SENSEX}
+
+aux_symbols:                       # fetched and cached, not traded
+  INDIAVIX: {security_id: "21", exchange_segment: IDX_I, instrument_type: INDEX, master_symbol: INDIA VIX}
+
+paths:
+  raw_dir: strategy_lab/data/raw
+  db: strategy_lab/store/results.db
+  reports_dir: reports
+
+fetch:
+  request_sleep_sec: 0.25          # <= 4 req/s (Data API limit is 5/s)
+  probe_empty_years_to_stop: 2
+  probe_floor_year: 1990           # never probe earlier than this
+
+regime:
+  vol_source: atr_pct              # atr_pct | vix
+  sma_long: 200
+  sma_mid: 50
+  slope_lookback: 20
+  adx_len: 14
+  adx_min: 20
+  atr_len: 14
+  vol_window: 252
+  vol_low_pct: 33
+  vol_high_pct: 67
+  ctx_near_ath: 0.05
+  ctx_correction: 0.15
+
+costs:
+  slippage_pts_nifty: 2.0          # per side; other indices scaled by price / NIFTY price
+  fixed_cost_pts_round_trip: 0.0
+
+sizing:
+  notional_inr: 1000000
+  risk_per_trade: 0.01
+
+walk_forward:
+  is_years: 5
+  oos_years: 2
+  step_years: 1
+  min_trades_is: 5
+  objective: expectancy_R
+
+selector:
+  min_trades: 10
+  min_profit_factor: 1.2
+
+options:
+  # User's manual rules (2026-12-15): option BUYING only, 3-min chart, SL 20% of premium,
+  # Rs 20-25k per trade, max 2-3 trades/day, mostly intraday.
+  mode: intraday                   # intraday | positional (afternoon entry held overnight; later)
+  data_start: "2020-12-01"
+  fetch_interval_min: 1            # Dhan has 1/5/15/25/60; 3-min is resampled from 1-min
+  chart_interval_min: 3
+  strike_offset_itm: 1             # grid: [1, 2]
+  expiry_flag: WEEK
+  avoid_expiry_day: false          # grid: [false, true]
+  entry_time: "09:18"              # first 3-min bar after the open bar
+  exit_time: "15:15"
+  premium_stop_pct: 0.20           # user's fixed rule
+  premium_target_pct: null
+  max_trades_per_day: 3
+  capital_per_trade_min: 20000
+  capital_per_trade_max: 25000     # lots = floor(max / (premium * lot_size)); skip if 1 lot > max
+  slippage_premium_pts: 0.5
+  underlyings:
+    NIFTY:  {security_id: "13", exchange_segment: NSE_FNO, instrument: OPTIDX, lot_size: 65}
+    SENSEX: {security_id: "51", exchange_segment: BSE_FNO, instrument: OPTIDX, lot_size: 20}
+  charges:                         # approximate retail rates
+    brokerage_per_order: 20
+    stt_sell_pct: 0.001
+    exchange_txn_pct: 0.0003503
+    sebi_pct: 0.000001
+    stamp_buy_pct: 0.00003
+    gst_pct: 0.18

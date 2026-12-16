@@ -1,0 +1,114 @@
+# Assumptions & defaults
+
+Every choice not fixed by the brief is recorded here. All numeric values live in YAML.
+
+## Data
+| # | Item | Choice |
+|---|---|---|
+| D1 | History probe | Yearly chunks backwards from today; stop after **2 consecutive empty years** (guards against a single gap year). |
+| D2 | Date conversion | Epoch → UTC → `Asia/Kolkata` → calendar date. |
+| D3 | Rate limit | 0.25 s sleep between requests (≤ 4 req/s, under the 5 req/s data limit). |
+| D4 | Incremental refresh | Re-fetch from the last cached date (inclusive, to replace a possibly provisional last bar) to today. |
+| D5 | Weekly/monthly bar date | Each bar records `last_date` = last trading day in the period. `complete` = a later daily bar exists, or the period's calendar end has passed. |
+| D6 | India VIX | Looked up in the security master (`IDX_I`, symbol containing "VIX"). If found it is cached; regime volatility still defaults to ATR%-percentile (setting `vol_source`), since VIX history starts later than index history. |
+| D8 | API quirks (observed) | `to_date` is **exclusive** (code adds +1 day). An empty range returns failure `DH-907`, which is treated as "no data". |
+| D9 | History found (2026-12-15) | NIFTY and SENSEX from 2006-01-02; India VIX from 2008-03-03 (85 VIX bars with zero/invalid prices dropped). No gaps over 6 days. |
+| D7 | Bad bars | Rows with non-positive prices or high < low are dropped and counted in the fetch log. |
+
+## Regimes
+| # | Item | Choice |
+|---|---|---|
+| R1 | Indicator smoothing | ATR, ADX, RSI use Wilder smoothing, seeded with a simple mean. |
+| R2 | 50-DMA slope | `SMA50[t] − SMA50[t−20] > 0` = rising, `< 0` = falling. |
+| R3 | Vol percentile | Rank of today's ATR(14)/close within the trailing 252 bars **including today**. Default source is ATR% (VIX starts 2008 and flips labels more often). |
+| R4 | Context ATH | Running max of daily **high** up to that bar; drawdown measured from the close. Boundaries: < 5% NEAR_ATH, 5–15% PULLBACK, > 15% CORRECTION. |
+| R5 | Warm-up | Bars before SMA200 and the 252-bar vol window are ready are labelled `NA` and never traded or counted (NIFTY classified from 2007-01-22). |
+| R6 | Label noise | Raw labels are **not** smoothed (median segment 4 bars). Trades use the raw label at entry. The "smoothed" timeline merges segments < 10 bars into the previous one, for reading only. |
+
+## Strategy #1 (to be implemented in milestone 3)
+| # | Item | Choice |
+|---|---|---|
+| S1 | "All-time high" | Highest monthly high in the data available up to that month (history-limited "life high"). |
+| S2 | Oversold lookback | Any of the last `oversold_lookback_weeks` **completed** weeks with RSI ≤ threshold. |
+| S3 | Base window | From the reversal candle through the signal bar; base high = max high in that window. |
+| S4 | Base invalidation | A daily low below the reversal candle low cancels the base; scanning restarts. |
+| S5 | Stop-order fill | Fill = max(open, base_high) on the day after the base is valid, if high ≥ base_high. |
+| S6 | Same-bar stop | The stop is also checked on the entry bar (if low ≤ initial SL after the fill, exit at the SL). Conservative, since daily bars don't show intraday order. |
+
+## Costs
+| # | Item | Choice |
+|---|---|---|
+| C1 | Slippage | 2 pts/side for NIFTY; SENSEX scaled by price ratio SENSEX/NIFTY on the trade date. |
+| C2 | Fixed cost | ₹0 per round trip in index points by default (options phase will add real costs). |
+
+## Options overlay
+| # | Item | Choice |
+|---|---|---|
+| O1 | Mode | `intraday` default (user trades index options mostly intraday); `positional` deferred until intraday shows potential. |
+| O2 | Strike | ITM call, 1 strike in (grid: 1, 2). Strike fixed at entry from that bar's ATM. Step taken from data (NIFTY 50, SENSEX 100). |
+| O3 | Expiry | Current weekly (rolling code 1). Option `avoid_expiry_day` (grid: false, true) switches to next weekly on expiry day. |
+| O4 | Chart & entry time | 3-min bars (user's chart), built from Dhan 1-min data. Default entry at the 09:18 bar open; intraday trigger rule still to be confirmed. |
+| O5 | Exits | Spot hits initial SL (checked on 5-min spot) → exit next bar open; premium stop **−20%** (user's fixed rule), filled at the stop or the bar open if gapped; optional premium target (default none); time exit 15:15. |
+| O6 | Data window | Options replay only for signals from 2020-12 onwards (earliest found). Earlier signals are spot-only. |
+| O7 | Costs | Per lot, configurable: brokerage ₹20/order, STT on sell premium, exchange txn charge, SEBI fee, stamp duty on buy, 18% GST on brokerage + txn; slippage 0.5 premium pts per side. Rates in settings.yaml are approximations, not a contract-note match. |
+| O8 | Sizing | Lot sizes fixed at today's NIFTY 65 / SENSEX 20 for the whole test (user's sizing). Lots = floor(₹25,000 / (premium × lot size)); trade skipped if one lot costs more than ₹25,000. |
+| O9 | Trade limits | Option **buying** only; at most 3 trades per day. |
+
+## Test window (decided 2026-12-15, from the edge study)
+| # | Item | Choice |
+|---|---|---|
+| W1 | Backtest & selector window | **2020-12-01 onwards** only (options-data era; market behaviour changed after COVID). |
+| W2 | Pre-2020 data | Kept only as **context** (warm-up for SMA200, 252-day vol rank, weekly RSI, and the all-time-high reference). Never used for trade statistics, parameter choice or the selector. |
+| W3 | Evidence | `run_edge_study`: no daily/weekly/monthly condition shows an edge with the same sign and t ≥ 2 in both 2007–2019 and 2020-12–2026 (NIFTY and SENSEX). Several flipped sign (momentum pre-2020 → mean reversion post-2020). |
+| W4 | Intraday spot | 1-min / 60-min index data available from ~2017 (empty in 2015). 3-min bars are resampled from 1-min. |
+| W5 | Stop proxy in the study | 25 bps of spot ≈ a 20% premium stop on an ITM-1 weekly call (rough; the options replay uses real premiums). |
+
+## Options data & intraday edge study
+| # | Item | Choice |
+|---|---|---|
+| E1 | Panel | NIFTY weekly (rolling code 1), ATM±10 strikes, CE+PE, 1-min, from 2020-12-01. One parquet per API window in `data/raw/options/NIFTY/WEEK1/`. |
+| E2 | Expiry calendar | Thursday up to 2025-08-28, Tuesday from 2025-09-02; holiday → previous trading day. Checked against data: ATM straddle at 15:25 is ≤ 0.21% of spot on calendar expiry days and ≥ 0.62% on all others (first 106 days). Expiry time 15:30. |
+| E3 | Greeks | Black-Scholes from Dhan's IV, r = 6.5%, no dividend. Theta per calendar day, vega per 1 IV point. IV ≤ 0.5% treated as missing. Model price is within ~2% (median) of market for ATM±3. |
+| E4 | Chain features | Only the ATM±10 window is visible, so OI support/resistance, PCR and max pain are **within ±10 strikes** (approximate for max pain). A strike leaving the window keeps its last OI. "OI added" is measured per strike from its first print of the day. |
+| E5 | Study entries | Every 15 min 09:30–14:30; ITM-1 call and ITM-1 put; buy at next 1-min open; strike fixed. Exits: "hold" = −20% stop else 15:15; "1to1" = +20% / −20% first, else 15:15. Same bar touching both = stop. Gross of costs. |
+| E6 | Statistics | Bucket edge = avg R in bucket − baseline avg R (same option type and half). t-stat uses a day-clustered SE. Quintile cut-offs use the whole sample (descriptive). A bucket is "CONSISTENT" only if same sign and |t| ≥ 2 in both halves (2020-12..2023 and 2024..2026), each with ≥ 20 days. |
+| E7 | Daily context | Regime and Strategy #1 gate (≤ 15% off ATH and weekly RSI ≤ 40 within 3 weeks) taken from the **previous** close. |
+| E8 | Special sessions | Muhurat trading days and the 2024-03-02 DR drill (`SPECIAL_SESSIONS` in data/expiry.py) never hold an expiry and are excluded from option studies. Days after the last cached date are assumed weekday trading days so the final days map to their real expiry. Rate-limit lesson: Dhan returns DH-904 at ~4.5 req/s sustained; downloads now use ≤ 3 req/s. |
+
+## Intraday options strategy opt01 (config/opt01.yaml, engine/options_intraday.py)
+| # | Item | Default chosen |
+|---|---|---|
+| I1 | Chart contract | 3-min premium chart of the ITM-1 weekly call fixed at the 09:15 ATM; the chart switches to the new ITM-1 strike when ATM moves >= 2 steps (decided at 3-min closes). An open trade stays on its own strike. |
+| I2 | Candle definitions | indicators/candles.py: hammer (lower wick >= 2x body, >= 50% of range, upper wick <= 25%), pin bar (lower wick >= 66% of range), engulfing, harami (rules in the module docstring). |
+| I3 | Decline rule (3-min only) | Reversal low <= lowest low of the 5 candles before it. Not applied on the daily chart (the brief has none there; weekly RSI plays that role). |
+| I4 | Base / breakout | >= 5 candles after the reversal with no lower low; signal = first 3-min close above the base high from the 6th candle on. No maximum base length. A signal clears all pending bases. |
+| I5 | Signal window | Signal bar close between 09:30 and 14:30. One position or pending order at a time; max 3 fills a day. |
+| I6 | Fills | Market = next 1-min open + 0.5 pt. Limit = signal close x (1 - 5/10/15%), rounded down to 0.05, fills at min(open, limit) on the first 1-min bar touching it, valid 30 min (not past 14:30). |
+| I7 | Exits | Checked on 1-min bars; stop before target in one bar; on the fill bar only the stop. B trail = 80% of the highest high since entry once +1R traded (moves up only). D chandelier = 3-min HH(22) - 3 x ATR(22) (Wilder; needs 22 bars, ~10:21) from bars closing after the fill. Stops, gaps and time exits pay 0.5 pt slippage; targets none. |
+| I8 | Filters | pcr = skip if chain PCR (ATM+-10) < 0.689 (20th pct of 2020-12..2023 only); trend = spot above the day's open. G1 = Strategy #1 monthly + weekly gate at the previous close; G2 = day after a full daily Strategy #1 signal. Expiry-day skip is a day filter. |
+
+## Intraday regime (regimes/intraday.py, user spec 2026-12-15)
+| # | Item | Choice |
+|---|---|---|
+| R-I1 | Spot source | Real 1-min NIFTY spot OHLC from `intraday_minute_data` (cached raw/NIFTY_1min.parquet, from 2020-10-01 for warm-up). Cleaned: only 09:15-15:29, only bars on the exact minute (~1.4k off-second duplicate prints dropped), only trading days (weekend junk days and special sessions dropped). Its close equals the option panel's spot column. |
+| R-I2 | Expiry / DTE | The rolling option data carries no expiry-date field, so the contract's expiry comes from data/expiry.py: exchange weekday rule shifted for holidays, checked against the data's own expiry-day straddle collapse on every day 2020-12..2026-12 (E2/E8). DTE = calendar days. |
+| R-I3 | Rank warm-up | A rank needs the full N prior observations (30 for NATR, 15 for ATM IV per HH:MM x DTE bucket); before that the label is 'NA'. Ranks use the prior N non-missing observations for that slot. |
+| R-I4 | SessionAnchor | Running mean of the typical price of the session's 3-min bars. ATR, ADX and EMA run continuously across sessions. |
+| R-I5 | IV at 50 delta | BS delta from each contract's own IV (r = 6.5%, expiry 15:30). If no adjacent strike pair brackets the target delta (or IV missing), ATM_IV is NaN -> label 'NA'. The straddle fallback is not needed (IV column present). |
+
+## Strategy 2 — ORB (config/orb.yaml, engine/orb.py)
+| # | Item | Default chosen |
+|---|---|---|
+| B1 | Box | NIFTY spot 1-min high/low: W1 09:15-09:29, W2 09:35-09:44. Signals from 3-min bars starting after the window (first closes 09:33 / 09:48), last close 14:45. |
+| B2 | Breakout | 3-min close above the box -> CE, below -> PE. Disarmed after a breakout until a 3-min close back inside the box. |
+| B3 | Reversal (user unsure how to define) | Rejection candle: trades beyond a box edge but closes back inside -> trade the opposite side. Tested alone and with breakouts (BOTH). |
+| B4 | Contract | ITM-1 weekly at the signal minute: CE = ATM - step, PE = ATM + step; buy next 1-min open + 0.5 pt. |
+| B5 | Targets | TP30/40/50/60 each a separate variant plus HOLD (stop or 15:15). "Reach" buckets: each HOLD trade counted once at the highest TP level touched before its exit. |
+| B6 | Min 1 trade/day | Cannot be forced; days without a signal have no trade. Max 3 fills a day, one position at a time. |
+
+## ORB rule learning and capital scaling (run_orb_rules.py, analytics/portfolio.py)
+| # | Item | Choice |
+|---|---|---|
+| L1 | Indicators | NIFTY spot 3-min (user): Supertrend(10,3) on Wilder ATR, SMA20, SMA50, RSI(14), ADX(14), ROC(5), breakout-bar body, distance beyond box in ATR(14). Continuous across sessions, read at the signal bar close. |
+| L2 | Learning | Winners vs losers + L2 logistic regression (scipy; sklearn not installed) on 2020-12..2023; rule search over all <= 3-condition combinations of 13 pre-listed conditions x W1/W2 x HOLD/TP30-60 (3,780 variants) chosen by 2020-23 net profit (>= 150 trades), checked on 2024-26; yearly walk-forward 2022-26 (>= 50 trades per training year). |
+| L3 | Capital scaling | Start Rs 2.5L; size = 10% of capital rounded down to the last Rs 50k level (up and down, floor Rs 50k); whole lots of 65; 20% stop of fill. Reports on scaled trades measure each day vs capital at that day's start. |

@@ -1,0 +1,22 @@
+strategy_id: orb
+name: Opening range breakout / rejection on NIFTY spot, traded with ITM-1 weekly CE or PE
+version: "1.0"
+
+params:
+  windows:                      # box = high/low of these 1-min spot bars (start..end inclusive)
+    W1: ["09:15", "09:29"]
+    W2: ["09:35", "09:44"]
+  chart_min: 3
+  strike_itm: 1
+  last_signal: "14:45"          # signal bar close at or before this
+  exit_time: "15:15"
+  max_trades_per_day: 3
+  stop_pct: 0.20
+  capital: 25000
+  lot_size: 65
+  slippage_pts: 0.5
+
+variants:
+  modes: [BREAKOUT, REVERSAL, BOTH]
+  exits: {TP30: 0.30, TP40: 0.40, TP50: 0.50, TP60: 0.60, HOLD: null}
+  tp_buckets: [0.30, 0.40, 0.50, 0.60]
