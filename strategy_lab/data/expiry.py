@@ -1,6 +1,7 @@
 """Weekly index option expiry calendar (rolling expiryCode 1 = nearest weekly expiry).
 
 NIFTY weekly expiry: Thursday up to 2025-08-28, Tuesday from 2025-09-02 (exchange change).
+SENSEX: Thursday in 2026 (checked); earlier periods per RULES, unchecked.
 If the nominal day is a holiday, expiry moves to the previous trading day.
 Trading days come from the cached daily spot data, so holidays need no separate list.
 Special sessions (Diwali Muhurat trading, the 2024-03-02 DR drill) appear in the daily data
@@ -20,6 +21,9 @@ SPECIAL_SESSIONS = {
 RULES = {
     # symbol: list of (last nominal expiry date the weekday applies to, weekday Mon=0)
     "NIFTY": [(date(2025, 8, 28), 3), (date(2100, 1, 1), 1)],
+    # SENSEX (BSE): Friday to 2024, Tuesday Jan-Aug 2025, Thursday from Sep 2025. Only the Thursday
+    # period (2026) is checked against the option data's expiry-day straddle collapse.
+    "SENSEX": [(date(2024, 12, 27), 4), (date(2025, 8, 26), 1), (date(2100, 1, 1), 3)],
 }
 
 
