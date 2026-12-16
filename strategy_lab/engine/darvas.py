@@ -95,6 +95,8 @@ def breakouts(b: pd.DataFrame, k: float, min_touch: int, p: dict, last: pd.Times
         tracks = {f"{col}": float(b[col].iloc[i - 1]) for col in b.columns if col.startswith("ema_")}
         tracks.update({f"{col}_d3": float(b[col].iloc[i - 1] - b[col].iloc[max(i - 4, 0)])
                        for col in b.columns if col.startswith("ema_")})
+        if "ema_9" in b and "ema_21" in b:   # fast-over-slow gap toward the trade, in ATR (0 = no track)
+            tracks["track_gap_atr"] = (tracks["ema_9"] - tracks["ema_21"]) * (1 if up else -1) / a
         rows.append({**tracks, "close_prev": c[i - 1], "t_brk": t[i], "opt": "CE" if up else "PE", "spot": c[i],
                      "box_top": top, "box_bot": bot,
                      "box_bars": i - j, "box_atr": (top - bot) / a, "touch_top": tt, "touch_bot": tb,

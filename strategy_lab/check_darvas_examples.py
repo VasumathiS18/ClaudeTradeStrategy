@@ -56,6 +56,8 @@ def main() -> None:
     cfg = yaml.safe_load(open(CONFIG_DIR / "darvas.yaml", encoding="utf-8"))
     exs = yaml.safe_load(open(CONFIG_DIR / "darvas_examples.yaml", encoding="utf-8"))["examples"]
     p, var = cfg["params"], cfg["variants"]
+    if isinstance(p["slippage_pts"], dict):   # option replay below is NIFTY only
+        p["slippage_pts"] = p["slippage_pts"]["NIFTY"]
     grid = list(itertools.product(var["height_atr"], var.get("poke", [0]), var.get("margin", [0.0])))
     chg = load_settings()["options"]["charges"]
     feats, trades, found = [], [], []
@@ -78,7 +80,7 @@ def main() -> None:
         row = {"id": ex["id"], "source": "detector" if ref is not None else "drawn box"}
         src = ref if ref is not None else pd.Series(db)
         for col in ("box_bars", "box_atr", "body_mean_atr", "atr_ratio", "ema_in_box", "ema_cross",
-                    "ema_slope_atr", "brk_body_atr", "impulse_atr", "regime"):
+                    "ema_slope_atr", "track_gap_atr", "brk_body_atr", "impulse_atr", "regime"):
             row[col] = src.get(col)
         row["drawn_beyond_atr"] = db["brk_beyond_atr"]
         s = pd.DataFrame([src.to_dict()])

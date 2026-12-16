@@ -1,4 +1,4 @@
-# Assumptions & defaults
+﻿# Assumptions & defaults
 
 Every choice not fixed by the brief is recorded here. All numeric values live in YAML.
 
@@ -127,6 +127,7 @@ Self-contained signal logic (no ORB / candle-pattern code); only the generic opt
 | X15 | FINAL v2 (more trades, user 2026-12-16) | stress_loose_track: body <= 0.7 ATR, ATR ratio <= 1.0, EMA20 in box with >= 3 crosses, 9/21 track; signal from ANY of the box settings (union, each signal once). Exits: trailing (after +20% the stop follows peak -20%, never below entry) and half at +20% + trail. Chosen on NIFTY 2026; SENSEX 2026 used only as a check (not used to choose). |
 | X16 | SENSEX | Weekly expiry Thursday in 2026 (validated: 50 expiries, ATM straddle 0.13% of spot vs 1.14% on other days). Option panel ATM+-3 only (ITM-1 needs no more). Lot 20; slippage 1.5 premium pts per side (premiums ~3x NIFTY). Bars built from 1-min spot (no IV regime). |
 | X17 | Half exit costing | Half at leg A, half at leg B modelled as one trade at the mean exit price: one round trip of costs instead of 1.5 (slight underestimate, ~Rs 20-40 a trade). |
+| X18 | Loser analysis -> v3 candidate slt_gap05 | 2026 NIFTY+SENSEX losers vs winners on ~20 pre-trade features; a rule had to lose in all 4 slices (symbol x half). Only a weak EMA(9/21) track qualified: require (ema_9 - ema_21) toward trade > 0.05 ATR at the last box candle. TRAIL: 317 -> 282 trades, win 44.8 -> 45.7%, PF 1.57 -> 1.71, net 3.17L -> 3.41L, DD 95k -> 78k; NIFTY both halves better, SENSEX H2 0.11 -> 0.07R (not better). Threshold plateau 0.03-0.10 on NIFTY, only 0.03-0.05 on SENSEX. User examples S16/N15 still pass. RSI band 51.6-54.6 also lost in all slices but is not direction-aware -> treated as noise. Losers are mostly the design: 102 full stops (36%), 22 breakeven scratches (-Rs 173 avg after costs), 27 small time-exit losses. |
 
 ## ORB rule learning and capital scaling (run_orb_rules.py, analytics/portfolio.py)
 | # | Item | Choice |

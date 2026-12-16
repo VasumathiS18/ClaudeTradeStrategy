@@ -32,6 +32,11 @@ variants:
     stress_track_9_21: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21))"
     # FINAL v2 (2026, more trades): looser stress (body <= 0.7, ATR ratio <= 1.0), still >= 3 EMA crosses + 9/21 track
     stress_loose_track: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_9 > ema_21) or (opt == 'PE' and ema_9 < ema_21))"
+    # v3 candidates: stress_loose_track with a minimum EMA(9/21) gap toward the trade, in ATR
+    slt_gap03: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.03"
+    slt_gap05: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.05"
+    slt_gap08: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.08"
+    slt_gap10: "body_mean_atr <= 0.7 and atr_ratio <= 1.0 and ema_in_box and ema_cross >= 3 and track_gap_atr > 0.10"
     stress_track_13_34: "body_mean_atr <= 0.6 and atr_ratio <= 0.95 and ema_in_box and ema_cross >= 3 and ((opt == 'CE' and ema_13 > ema_34) or (opt == 'PE' and ema_13 < ema_34))"
   exits:
     "1:1 (TP20)": 0.20
