@@ -61,18 +61,18 @@ def _opt(prices):
 def test_short_pe_sl_and_gap_fill():
     cfg = load_config()
     T, Tx = pd.Timestamp("2024-01-02 10:00"), pd.Timestamp("2024-01-02 10:05")
-    leg = E._leg(cfg, _opt([(200, 210, 195, 205), (205, 251, 200, 240), (240, 245, 230, 235)]), "PE", T, Tx, Gaps(), T)
+    leg = E._leg(cfg, cfg["legs"]["pe"], _opt([(200, 210, 195, 205), (205, 251, 200, 240), (240, 245, 230, 235)]), "PE", T, Tx, 21000.0, Gaps(), T)
     assert leg["entry"] == 200 and leg["why"] == "PE_SL" and leg["exit"] == pytest.approx(250)
-    leg = E._leg(cfg, _opt([(200, 210, 195, 205), (260, 270, 255, 265)]), "PE", T, Tx, Gaps(), T)
+    leg = E._leg(cfg, cfg["legs"]["pe"], _opt([(200, 210, 195, 205), (260, 270, 255, 265)]), "PE", T, Tx, 21000.0, Gaps(), T)
     assert leg["exit"] == 260                                         # opened through the SL -> fill at open
 
 
 def test_long_ce_sl_and_signal_exit():
     cfg = load_config()
     T, Tx = pd.Timestamp("2024-01-02 10:00"), pd.Timestamp("2024-01-02 10:02")
-    leg = E._leg(cfg, _opt([(200, 205, 160, 170), (170, 180, 140, 150)]), "CE", T, Tx, Gaps(), T)
+    leg = E._leg(cfg, cfg["legs"]["ce"], _opt([(200, 205, 160, 170), (170, 180, 140, 150)]), "CE", T, Tx, 21000.0, Gaps(), T)
     assert leg["why"] == "CE_SL" and leg["exit"] == 150 and leg["exit_time"] == pd.Timestamp("2024-01-02 10:01")
-    leg = E._leg(cfg, _opt([(200, 205, 190, 195), (195, 210, 190, 205), (207, 210, 200, 202)]), "CE", T, Tx, Gaps(), T)
+    leg = E._leg(cfg, cfg["legs"]["ce"], _opt([(200, 205, 190, 195), (195, 210, 190, 205), (207, 210, 200, 202)]), "CE", T, Tx, 21000.0, Gaps(), T)
     assert leg["why"] is None and leg["exit"] == 207                  # no SL: exit at the 10:02 open
 
 
@@ -88,3 +88,29 @@ def test_charges_dated():
     c = leg_charges(cfg, "2025-01-10", 100, 110, 75)
     assert c["stt"] == pytest.approx(0.001 * 110 * 75) and c["brokerage"] == 40
     assert leg_charges(cfg, "2026-05-01", 100, 110, 75)["stt"] == pytest.approx(0.0015 * 110 * 75)
+
+
+def test_pick_strike_modes():
+    cfg = load_config()
+    cur = pd.DataFrame({"strike": [21900.0, 21950, 22000, 22050, 22100], "open": [400, 330, 260, 200, 150.0]})
+    lc = dict(cfg["legs"]["ce"])
+    assert E.pick_strike(cfg, {**lc, "strike": "premium"}, cur, "CE", 22010) == 22000
+    assert E.pick_strike(cfg, {**lc, "strike": "atm"}, cur, "CE", 22030) == 22050      # rounds to the nearest 50
+    assert E.pick_strike(cfg, {**lc, "strike": "itm1"}, cur, "CE", 22010) == 21950
+    assert E.pick_strike(cfg, {**lc, "strike": "itm1"}, cur, "PE", 22010) == 22050
+
+
+def test_guards():
+    cfg = load_config(["guards.active=[F1_EXHAUST, F2_MIDDAY, F3_WEEKEND, F4_GAP_RED, F5_DTE1]"])
+    base = {"st_age": 10, "entry_time": "10:30", "weekday": 2, "first_red": False, "gap_pct": 0.1, "dte": 2}
+    assert E.guard_blocks(cfg, base) is None
+    assert E.guard_blocks(cfg, {**base, "st_age": 35}) == "F1_EXHAUST"
+    assert E.guard_blocks(cfg, {**base, "entry_time": "13:00"}) == "F2_MIDDAY"
+    assert E.guard_blocks(cfg, {**base, "entry_time": "11:45"}) is None
+    assert E.guard_blocks(cfg, {**base, "weekday": 6}) == "F3_WEEKEND"
+    assert E.guard_blocks(cfg, {**base, "entry_time": "09:18", "gap_pct": 0.6}) == "F4_GAP_RED"
+    assert E.guard_blocks(cfg, {**base, "entry_time": "09:18", "first_red": True}) == "F4_GAP_RED"
+    assert E.guard_blocks(cfg, {**base, "dte": 1}) == "F5_DTE1"
+    bear = load_config(["strategy.direction=bear", "guards.active=[F4_GAP_RED]"])
+    assert E.guard_blocks(bear, {**base, "entry_time": "09:18", "first_red": False}) == "F4_GAP_RED"
+    assert E.guard_blocks(bear, {**base, "entry_time": "09:18", "first_red": True}) is None

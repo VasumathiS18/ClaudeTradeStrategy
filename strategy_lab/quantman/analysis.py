@@ -16,15 +16,7 @@ LABEL = {"entry_min": "minutes from 09:15 to entry", "gap_pct": "% gap at open",
          "st_age": "candles since SuperTrend turned up", "dte": "DTE", "weekday": "weekday (0=Mon)", "r1_first_cross": "first close above R1 today"}
 
 
-def entry_features(row: pd.Series, day: pd.Timestamp, m: E.Market) -> dict:
-    exp = m.cal.get(day, pd.NaT)
-    if pd.isna(exp):
-        exp = m.cal[m.cal.index > day].iloc[0]
-    f = {k: row[k] for k in ("gap_pct", "rsi", "rsi_chg", "dist_r1_pct", "dist_st_pct", "dist_st_atr", "bb_pctb", "atr_pct",
-                             "prev_range_pct", "day_move_pct", "body_atr", "range_atr", "st_age")}
-    f.update({"entry_min": row["mins_from_open"], "vix": E._vix(m, row["close_time"], day), "dte": (exp - day).days,
-              "weekday": day.dayofweek, "r1_first_cross": bool(row["r1_first_cross"])})
-    return f
+entry_features = E.entry_features
 
 
 def add_features(t: pd.DataFrame, m: E.Market) -> pd.DataFrame:
@@ -155,8 +147,30 @@ def accepted(e: dict, max_win_pct: float) -> bool:
     return e["Net change"] > 0 and e["New PF"] > e["Base PF"] and e["Winner Rs removed %"] <= 100 * max_win_pct
 
 
-def screen(t: pd.DataFrame, cfg: dict, min_blocked: int = 10) -> tuple[pd.DataFrame, list, list]:
-    """Choose on in-sample, check out-of-sample. Returns (table, IS-accepted singles, chosen set)."""
+def _eval2(t: pd.DataFrame, block: pd.Series) -> dict:
+    """Evaluate a block mask on Net Rs and on lot-normalised Net Pts."""
+    r, p = evaluate(t, block, "Net P&L"), evaluate(t, block, "Net Pts")
+    out = {f"{k}": v for k, v in r.items()}
+    out.update({"Pts " + k.replace(" Rs", ""): v for k, v in p.items()
+                if k in ("Losses removed Rs", "Winners removed Rs", "Winner Rs removed %", "Net change", "Base PF", "New PF")})
+    return out
+
+
+def _passes(e: dict, max_win_pct: float) -> bool:
+    """Accepted on Rs AND on lot-normalised points."""
+    pts = {"Net change": e["Pts Net change"], "New PF": e["Pts New PF"], "Base PF": e["Pts Base PF"],
+           "Winner Rs removed %": e["Pts Winner removed %"]}
+    return accepted(e, max_win_pct) and accepted(pts, max_win_pct)
+
+
+def _oos_ok(e: dict) -> bool:
+    return e["Pts Net change"] > 0 and e["Pts New PF"] > e["Pts Base PF"]
+
+
+def screen(t: pd.DataFrame, cfg: dict, min_blocked: int = 10, top_n: int = 3) -> dict:
+    """v2 protocol: every single filter that passes the IS rule (on Rs and Pts) goes to the OOS check; OOS passers
+    are ranked by OOS PF on lot-normalised points; the best pair is built from OOS passers (different features).
+    Note: ranking on OOS makes 2024-26 a selection period, no longer an independent test."""
     a = cfg["analysis"]
     d = pd.to_datetime(t["Date"])
     t_is = t[(d >= a["in_sample"][0]) & (d <= a["in_sample"][1])]
@@ -166,43 +180,37 @@ def screen(t: pd.DataFrame, cfg: dict, min_blocked: int = 10) -> tuple[pd.DataFr
         m = fl.mask(t_is)
         if m.sum() < min_blocked:
             continue
-        e = evaluate(t_is, m)
-        if accepted(e, a["max_winner_rs_removed"]):
+        e = _eval2(t_is, m)
+        if _passes(e, a["max_winner_rs_removed"]):
             key = (fl.feature, fl.op if fl.op in (">", "<") else f"{fl.op}{fl.thr}")
-            if key not in best or e["Net change"] > best[key][1]["Net change"]:
+            if key not in best or e["Pts Net change"] > best[key][1]["Pts Net change"]:
                 best[key] = (fl, e)
-    singles = sorted(best.values(), key=lambda z: -z[1]["Net change"])
-    rows = []
-    for fl, e in singles:
-        o = evaluate(t_oos, fl.mask(t_oos))
-        f = evaluate(t, fl.mask(t))
-        rows.append({"Filter": fl.name, **{f"IS {k}": v for k, v in e.items()},
-                     **{f"OOS {k}": v for k, v in o.items()}, **{f"ALL {k}": v for k, v in f.items()},
-                     "OOS improves": o["Net change"] > 0 and o["New PF"] > o["Base PF"]})
-    # pairs of IS-accepted filters (different features), still judged on IS only
+    singles = sorted(best.values(), key=lambda z: -z[1]["Pts Net change"])
+    rows, oos_pass = [], []
+    for rank, (fl, e) in enumerate(singles, 1):
+        o, f = _eval2(t_oos, fl.mask(t_oos)), _eval2(t, fl.mask(t))
+        ok = _oos_ok(o)
+        if ok:
+            oos_pass.append((fl, o))
+        rows.append({"Filter": fl.name, "IS rank": rank, **{f"IS {k}": v for k, v in e.items()},
+                     **{f"OOS {k}": v for k, v in o.items()}, **{f"ALL {k}": v for k, v in f.items()}, "OOS improves": ok})
+    oos_pass.sort(key=lambda z: -z[1]["Pts New PF"])
     pairs = []
-    for (f1, _), (f2, _) in itertools.combinations(singles[:15], 2):
+    for (f1, _), (f2, _) in itertools.combinations(oos_pass, 2):
         if f1.feature == f2.feature:
             continue
-        m = f1.mask(t_is) | f2.mask(t_is)
-        e = evaluate(t_is, m)
-        if accepted(e, a["max_winner_rs_removed"]):
-            pairs.append(((f1, f2), e))
-    pairs.sort(key=lambda z: -z[1]["Net change"])
-    for (f1, f2), e in pairs[:5]:
-        o = evaluate(t_oos, f1.mask(t_oos) | f2.mask(t_oos))
-        f = evaluate(t, f1.mask(t) | f2.mask(t))
-        rows.append({"Filter": f"{f1.name} OR {f2.name}", **{f"IS {k}": v for k, v in e.items()},
-                     **{f"OOS {k}": v for k, v in o.items()}, **{f"ALL {k}": v for k, v in f.items()},
-                     "OOS improves": o["Net change"] > 0 and o["New PF"] > o["Base PF"]})
-    table = pd.DataFrame(rows)
-    # selection protocol: IS-best pair, else IS-best single; kept only if it also improves OOS
-    chosen = []
-    if pairs and table.loc[table["Filter"] == f"{pairs[0][0][0].name} OR {pairs[0][0][1].name}", "OOS improves"].iloc[0]:
-        chosen = list(pairs[0][0])
-    elif singles and table.loc[table["Filter"] == singles[0][0].name, "OOS improves"].iloc[0]:
-        chosen = [singles[0][0]]
-    return table, [s[0] for s in singles], chosen
+        o = _eval2(t_oos, f1.mask(t_oos) | f2.mask(t_oos))
+        e = _eval2(t_is, f1.mask(t_is) | f2.mask(t_is))
+        if _oos_ok(o) and _passes(e, a["max_winner_rs_removed"]):
+            pairs.append(((f1, f2), e, o))
+    pairs.sort(key=lambda z: -z[2]["Pts New PF"])
+    for (f1, f2), e, o in pairs[:5]:
+        f = _eval2(t, f1.mask(t) | f2.mask(t))
+        rows.append({"Filter": f"{f1.name} OR {f2.name}", "IS rank": None, **{f"IS {k}": v for k, v in e.items()},
+                     **{f"OOS {k}": v for k, v in o.items()}, **{f"ALL {k}": v for k, v in f.items()}, "OOS improves": True})
+    return {"table": pd.DataFrame(rows), "is_accepted": [s[0] for s in singles],
+            "oos_ranked": [f for f, _ in oos_pass], "top": [f for f, _ in oos_pass[:top_n]],
+            "best_pair": list(pairs[0][0]) if pairs else []}
 
 
 def predicate(filters: list[Filt]):
@@ -216,7 +224,6 @@ def verdict(cfg: dict, m: E.Market, base: pd.DataFrame, filtered: pd.DataFrame, 
             is_accepted: list[Filt]) -> pd.DataFrame:
     rows = []
     fdays = {str(d): r for d, r in zip(filtered["Date"].astype(str), filtered.to_dict("records"))} if len(filtered) else {}
-    pos = {ts: i for i, ts in enumerate(m.bars.index)}
     for _, r in base[base["Net P&L"] <= 0].iterrows():
         day = pd.Timestamp(r["Date"])
         feats = {k[2:]: r[k] for k in r.index if k.startswith("f_")}
@@ -231,7 +238,7 @@ def verdict(cfg: dict, m: E.Market, base: pd.DataFrame, filtered: pd.DataFrame, 
                     continue
                 f = entry_features(row, day, m)
                 if any(fl.blocks(f[fl.feature]) for fl in chosen):
-                    tr = E.simulate(cfg, m, day, pos[ts])
+                    tr = E.simulate(cfg, m, day, row)
                     if tr is not None:
                         wins.append(tr["Net P&L"] > 0)
             blocked_winner = "Y" if any(wins) else "N"

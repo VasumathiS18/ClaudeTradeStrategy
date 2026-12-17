@@ -130,7 +130,9 @@ def main() -> None:
     periods = {"IS": cfg["analysis"]["in_sample"], "OOS": cfg["analysis"]["out_sample"]}
     dur = A.duration_table(base)
     wf = A.whipsaw_features(base, periods)
-    ftab, is_acc, chosen = A.screen(base, cfg)
+    scr = A.screen(base, cfg)
+    ftab, is_acc = scr["table"], scr["is_accepted"]
+    chosen = scr["best_pair"] or scr["top"][:1]
     print(f"filters: {len(is_acc)} accepted in-sample, chosen: {[f.name for f in chosen]}  {time.time() - t0:.0f}s", flush=True)
     filt_runs = {}
     if chosen:

@@ -24,19 +24,39 @@ indicators:
   bb_period: 20
   bb_std: 2.0
 
+strategy:
+  direction: bull               # bull: Close>ST & RSI>rsi_min & Close>R1, exit Close<ST | bear: Close<ST & RSI<rsi_max & Close<S1, exit Close>ST
+
 entry:
-  rsi_min: 70
-  require_r1: true
+  rsi_min: 70                   # bull
+  rsi_max: 30                   # bear
+  require_pivot: true           # R1 (bull) / S1 (bear)
   first_fill: "09:15"
   last_fill: "15:14"            # no new entry if the next-minute fill is after this
   max_trades_per_day: 1
 
+guards:                         # structural entry guards (skip the signal; the day's next signal may still trade)
+  active: []                    # any of F1_EXHAUST, F2_MIDDAY, F3_WEEKEND, F4_GAP_RED, F5_DTE1
+  st_age_max: 34                # F1: skip if candles since SuperTrend turned (in the trade direction) > this
+  midday: ["11:48", "13:00"]    # F2: skip entries filled in this window (inclusive)
+  open_entry: "09:18"           # F4 applies to entries filled at this time
+  gap_max_pct: 0.60             # F4 bull: skip a 09:18 entry if the 09:15 candle is red or the gap >= this; bear: skip unless red
+
 exit:
   square_off: "15:14"
+  tp_pivot: false               # take profit when spot touches the daily pivot P (fill next 1-min open); SAR mode 2
+  trail:
+    mode: none                  # none | st_tighten (exit on ST(10, tight_mult) once armed) | breakeven (exit if close < entry spot + offset)
+    trigger: pts                # pts | atr (x 3-min ATR at entry) | pct (% of entry spot)
+    trigger_value: 50           # spot MFE needed to arm the trailing rule
+    tight_mult: 1.0
+    breakeven_offset: 10
 
 legs:
-  pe: {side: SELL, lots: 2, sl_pct: 0.25}   # copy-9: 2 lots short PE
-  ce: {side: BUY,  lots: 4, sl_pct: 0.25}   # copy-9: 4 lots long CE (copy-8: 1/1)
+  pe: {side: SELL, lots: 2, sl_pct: 0.25, strike: premium}   # copy-9: 2 lots short PE; lots 0 = no leg
+  ce: {side: BUY,  lots: 4, sl_pct: 0.25, strike: premium}   # copy-9: 4 lots long CE (copy-8: 1/1)
+  # strike: premium (nearest target_premium) | atm (spot rounded to strike_step) | itm1 | itm2 | otm1
+  strike_step: 50
   target_premium: 250
   expiry_day_rule: same_day     # same_day (Quantman) | roll (use next week's contract on expiry day)
   sl_fill: gap_open             # gap_open = SL price, or the bar open if the bar opened through it | sl_price = always the SL price
@@ -62,6 +82,26 @@ costs:
     - {from: "2023-04-01", stt_sell_pct: 0.000625, exch_pct: 0.00053}
     - {from: "2024-10-01", stt_sell_pct: 0.001,    exch_pct: 0.0003503}
     - {from: "2026-04-01", stt_sell_pct: 0.0015,   exch_pct: 0.0003503}
+
+margin:                         # rough capital estimate, not exchange SPAN
+  short_pct_of_notional: 0.09   # short option ~ SPAN + exposure as a share of spot x qty; long = premium paid
+
+sar:                            # Experiment D: bull-trap stop-and-reverse into long PE
+  enabled: false
+  entry_before: "10:00"         # bull trade filled at or before this
+  max_duration: 30              # ... and lasted <= this many minutes, or exited on a leg SL
+  max_mfe: 15                   # ... and spot never rose this many points
+  strike: atm                   # long PE strike for the SAR leg
+  lots: 4
+  sl_pct: 0.25
+  tp_pivot: false
+
+bear:                           # Experiment C defaults for the standalone bear leg
+  enabled: false
+  guards: [F1_EXHAUST, F2_MIDDAY, F3_WEEKEND, F4_GAP_RED]
+  legs:
+    pe: {side: BUY, lots: 4, sl_pct: 0.25, strike: atm}
+    ce: {side: SELL, lots: 0, sl_pct: 0.25, strike: atm}
 
 analysis:
   in_sample: ["2021-01-01", "2023-12-31"]

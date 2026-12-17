@@ -94,7 +94,8 @@ def to_html(sections: list[tuple[str, object]], path: Path, title: str) -> None:
            ".wrap{max-height:640px;overflow:auto}p{max-width:1000px;line-height:1.45}")
     parts = [f"<html><head><meta charset='utf-8'><title>{html.escape(title)}</title><style>{css}</style></head><body><h1>{html.escape(title)}</h1>"]
     for head, obj in sections:
-        parts.append(f"<h2>{html.escape(head)}</h2>")
+        if head:
+            parts.append(f"<h2>{html.escape(head)}</h2>")
         if isinstance(obj, pd.DataFrame):
             body = obj.to_html(index=False, na_rep="", float_format=lambda v: f"{v:,.2f}")
             parts.append(f"<div class='wrap'>{body}</div>" if len(obj) > 25 else body)
