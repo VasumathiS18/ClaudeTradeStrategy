@@ -70,7 +70,7 @@ def prepare(cfg: dict) -> Market:
     piv = I.pivots(daily)
     day = b.index.normalize()
     piv_all = piv.reindex(pd.DatetimeIndex(sorted(set(day) | set(piv.index)))).ffill()  # special day -> last regular
-    for col in ("R1", "S1", "P", "prev_high", "prev_low", "prev_close"):
+    for col in ("R1", "R2", "S1", "S2", "P", "prev_high", "prev_low", "prev_close"):
         b[col] = piv_all[col].reindex(day).to_numpy()
 
     # entry-time features (all known at the signal candle's close)
@@ -100,6 +100,22 @@ def prepare(cfg: dict) -> Market:
     b["entry_bear"] = (b["close"] < b["st"]) & (b["rsi"] < ec["rsi_max"]) & ((b["close"] < b["S1"]) if piv_ok else True)
     b["exit_bull"] = b["close"] < b["st"]
     b["exit_bear"] = b["close"] > b["st"]
+
+    # non-mirror bear setups (v3)
+    su = cfg["setups"]
+    pm = su["bear_pivot_mom"]
+    tod = b.index.strftime("%H:%M")
+    at_open = b["close_time"].dt.strftime("%H:%M") == cfg["guards"]["open_entry"]
+    b["entry_bear_pivot_mom"] = ((b["close"] < b["st"]) & (b["close"] < b["P"]) & (b["rsi"] >= pm["rsi_lo"]) &
+                                 (b["rsi"] <= pm["rsi_hi"]) & (b["st_dir"] == -1) & (b["st_age"] <= pm["st_age_max"]) &
+                                 (~at_open | b["first_red"]))
+    orb = su["bear_orb"]
+    for mins, end in (("15", "09:30"), ("30", "09:45")):
+        in_rng = pd.Series(tod < end, index=b.index)
+        lo_rng = b["low"].where(in_rng).groupby(day).transform("min")
+        b[f"orb{mins}_low"] = lo_rng
+        b[f"entry_bear_orb{mins}"] = (~in_rng & (b["close"] < lo_rng) & (b["close"] < b["st"]) &
+                                      (b["rsi"] < orb["rsi_hi"]) & (b["rsi"] > orb["rsi_lo"]))
 
     cal = D.expiries(cfg)
     vix1, vixd = D.vix_1min(cfg), D.vix_daily(cfg)
@@ -184,8 +200,18 @@ def _leg(cfg: dict, lc: dict, opt_bars: pd.DataFrame, side: str, T: pd.Timestamp
     sl = entry * (1 + lc["sl_pct"]) if short else entry * (1 - lc["sl_pct"])
     win = g.loc[T:Tx - ONE]
     hit = win["high"] >= sl if short else win["low"] <= sl
-    if hit.any():
-        t_ex = hit.idxmax()
+    t_sl = hit.idxmax() if hit.any() else None
+    t_tp, tp = None, None
+    if lc.get("tp_pct"):                                    # premium take-profit (limit order)
+        tp = entry * (1 - lc["tp_pct"]) if short else entry * (1 + lc["tp_pct"])
+        htp = win["low"] <= tp if short else win["high"] >= tp
+        t_tp = htp.idxmax() if htp.any() else None
+    if t_tp is not None and (t_sl is None or t_tp < t_sl):   # same bar as the SL -> SL first (conservative)
+        o = float(win.at[t_tp, "open"])
+        through = (o <= tp) if short else (o >= tp)
+        t_ex, px, why, stale = t_tp, (o if (through and t_tp > T) else tp), f"{side}_TP", False
+    elif t_sl is not None:
+        t_ex = t_sl
         o = float(win.at[t_ex, "open"])
         gapped = (o >= sl) if short else (o <= sl)
         gap_fill = gapped and t_ex > T and cfg["legs"].get("sl_fill", "gap_open") == "gap_open"
@@ -231,13 +257,19 @@ def exit_time(cfg: dict, m: Market, day: pd.Timestamp, T: pd.Timestamp, spot_in:
     last_spot = m.spot.loc[day:day + DAY - ONE].index.max()
     if Tx > last_spot:                                           # short special session
         Tx, reason = last_spot, "EOD"
-    if cfg["exit"].get("tp_pivot"):
-        P = sig["P"]
+    tp = cfg["exit"].get("tp_pivot")
+    if tp:
+        if tp in (True, "P"):
+            lvl, name = sig["P"], "TP_P"
+        elif d < 0:                                              # "S1S2": S1, or S2 if entered below S1
+            lvl, name = (sig["S1"], "TP_S1") if spot_in > sig["S1"] else ((sig["S2"], "TP_S2") if spot_in > sig["S2"] else (np.nan, ""))
+        else:
+            lvl, name = (sig["R1"], "TP_R1") if spot_in < sig["R1"] else ((sig["R2"], "TP_R2") if spot_in < sig["R2"] else (np.nan, ""))
         path = m.spot.loc[T:Tx - ONE]
-        if (d < 0 and spot_in > P) or (d > 0 and spot_in < P):
-            touch = (path["low"] <= P) if d < 0 else (path["high"] >= P)
+        if np.isfinite(lvl) and ((d < 0 and spot_in > lvl) or (d > 0 and spot_in < lvl)):
+            touch = (path["low"] <= lvl) if d < 0 else (path["high"] >= lvl)
             if touch.any() and touch.idxmax() + ONE < Tx:
-                Tx, reason = touch.idxmax() + ONE, "TP_P"
+                Tx, reason = touch.idxmax() + ONE, name
     return Tx, reason
 
 
@@ -342,7 +374,8 @@ def renet(t: pd.DataFrame, cfg: dict, slip: float) -> pd.Series:
 def candidates(cfg: dict, m: Market, day: pd.Timestamp) -> pd.DataFrame:
     b = m.day_bars(day)
     lo, hi = hm(day, cfg["entry"]["first_fill"]), hm(day, cfg["entry"]["last_fill"])
-    col = "entry_bull" if dirn(cfg) > 0 else "entry_bear"
+    setup = cfg["strategy"].get("setup", "st_rsi_pivot")
+    col = ("entry_bull" if dirn(cfg) > 0 else "entry_bear") if setup == "st_rsi_pivot" else f"entry_{setup}"
     return b[b[col] & (b["close_time"] >= lo) & (b["close_time"] <= hi)]
 
 

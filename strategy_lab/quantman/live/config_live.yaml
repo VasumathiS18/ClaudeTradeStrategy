@@ -1,0 +1,135 @@
+# =====================================================================================================
+# LOCKED LIVE CONFIG - Option A: NIFTY bull ITM-1 synthetic (v3 final, 2026-12-17)
+#   Entry  3-min Close > SuperTrend(10,2) AND RSI(14) > 70 AND Close > daily pivot R1 (from the previous
+#          session's 1-min high / low / last close), filled at the next 1-min open, max 1 trade per day.
+#   Legs   SELL 2 lots PE (ATM+50) + BUY 4 lots CE (ATM-50), current weekly expiry (same-day contract on
+#          expiry day), 25% SL per leg.
+#   Guards F1_EXHAUST (skip if SuperTrend turned up > 34 candles ago) + F3_WEEKEND (skip Sat/Sun sessions).
+#   Exit   3-min Close < SuperTrend, leg SL, E3 breakeven floor (after spot MFE >= +50 pts: exit when a 3-min
+#          close < entry spot + 10), or 15:14.
+#   Option B (long PUT) and the bull-trap SAR are OFF: both failed the v3 go/no-go gates.
+#   Backtest check: python -m strategy_lab.quantman.run --set ... or load_config(path=<this file>) with
+#   legs.lot_mode=historical reproduces reports/quantman_st_rsi_r1/v3_final/trades/A_FINAL.csv.
+# Do not edit values here without re-running the v3 audits.
+# =====================================================================================================
+# Quantman replica: NIFTY SuperTrend(10,2) + RSI(14)>70 + Close>R1, short PE / long CE (copy-9 / copy-8).
+# Every tunable lives here; run.py takes --set key=value overrides (e.g. --set legs.ce.lots=1).
+
+period:
+  start: "2021-01-01"
+  end: "2026-12-15"
+
+data:
+  raw_dir: null                 # null -> <repo>/strategy_lab/data/raw, else the main checkout's (worktree-safe)
+  reports_dir: null             # null -> <main checkout>/reports
+  spot_symbol: NIFTY
+  vix_symbol: INDIAVIX
+  option_band: 10               # ATM-10..ATM+10 strikes fetched per side
+  session_open: "09:15"
+  session_close: "15:29"        # last 1-min bar of a regular session
+  pivot_source: intraday        # intraday = H/L/last close of 1-min bars (matches Quantman) | daily = Dhan daily candles
+  pivot_skip_special: true      # Muhurat / DR-drill sessions don't count as "previous day" for pivots
+
+indicators:
+  timeframe_min: 3
+  st_period: 10
+  st_mult: 2.0
+  rsi_period: 14
+  bb_period: 20
+  bb_std: 2.0
+
+strategy:
+  direction: bull               # bull: Close>ST & RSI>rsi_min & Close>R1, exit Close<ST | bear: Close<ST & RSI<rsi_max & Close<S1, exit Close>ST
+  setup: st_rsi_pivot           # st_rsi_pivot (above) | bear_pivot_mom | bear_orb15 | bear_orb30 (bear setups exit on Close > ST)
+
+setups:
+  bear_pivot_mom:               # Close < ST AND Close < pivot P AND rsi_lo <= RSI <= rsi_hi AND ST turned down <= st_age_max candles ago;
+    rsi_lo: 32                  # a 09:18 entry also needs a red 09:15 candle
+    rsi_hi: 48
+    st_age_max: 20
+  bear_orb:                     # Close < opening-range low (09:15-09:30 or 09:15-09:45) AND Close < ST AND rsi_lo < RSI < rsi_hi
+    rsi_lo: 28
+    rsi_hi: 50
+
+entry:
+  rsi_min: 70                   # bull
+  rsi_max: 30                   # bear
+  require_pivot: true           # R1 (bull) / S1 (bear)
+  first_fill: "09:15"
+  last_fill: "15:14"            # no new entry if the next-minute fill is after this
+  max_trades_per_day: 1
+
+guards:                         # structural entry guards (skip the signal; the day's next signal may still trade)
+  active: [F1_EXHAUST, F3_WEEKEND]   # LIVE
+  st_age_max: 34                # F1: skip if candles since SuperTrend turned (in the trade direction) > this
+  midday: ["11:48", "13:00"]    # F2: skip entries filled in this window (inclusive)
+  open_entry: "09:18"           # F4 applies to entries filled at this time
+  gap_max_pct: 0.60             # F4 bull: skip a 09:18 entry if the 09:15 candle is red or the gap >= this; bear: skip unless red
+
+exit:
+  square_off: "15:14"
+  tp_pivot: false               # spot take-profit, fill next 1-min open: P | S1S2 (bear: S1, or S2 if entered below S1; bull: R1/R2) | false
+  trail:
+    mode: breakeven             # LIVE (E3) | none | st_tighten (exit on ST(10, tight_mult) once armed) | breakeven (exit if close < entry spot + offset)
+    trigger: pts                # pts | atr (x 3-min ATR at entry) | pct (% of entry spot)
+    trigger_value: 50           # spot MFE needed to arm the trailing rule
+    tight_mult: 1.0
+    breakeven_offset: 10
+
+legs:
+  pe: {side: SELL, lots: 2, sl_pct: 0.25, strike: itm1}      # LIVE: SELL 2 lots PE at ATM + 50
+  ce: {side: BUY,  lots: 4, sl_pct: 0.25, strike: itm1}      # LIVE: BUY 4 lots CE at ATM - 50
+  # strike: premium (nearest target_premium) | atm (spot rounded to strike_step) | itm1 | itm2 | otm1
+  # optional per leg: tp_pct (premium take-profit, e.g. 0.375 = 1.5R against a 25% SL)
+  strike_step: 50
+  target_premium: 250
+  expiry_day_rule: same_day     # same_day (Quantman) | roll (use next week's contract on expiry day)
+  sl_fill: gap_open             # gap_open = SL price, or the bar open if the bar opened through it | sl_price = always the SL price
+  lot_mode: 65                  # LIVE: today's NIFTY lot (set to historical to reproduce the backtest) | historical = lot valid for the contract (lot_sizes) | <int> = constant lot (Quantman uses 65)
+
+# Contract lot size by the traded contract's EXPIRY date (NSE circulars; weekly-series transition dates).
+lot_sizes:
+  - {from_expiry: "2000-01-01", lot: 75}
+  - {from_expiry: "2021-07-29", lot: 50}   # circular 28/2021: July-2021 expiry onwards
+  - {from_expiry: "2024-04-26", lot: 25}   # all contracts trading from 2024-04-26
+  - {from_expiry: "2025-01-02", lot: 75}   # last weekly at 25 = 2024-12-19, Dec monthly 2024-12-26
+  - {from_expiry: "2026-01-06", lot: 65}   # last weekly at 75 = 2025-12-23, Dec monthly 2025-12-30
+
+costs:
+  enabled: true
+  slippage_pts: 0.5             # per leg per fill, against us
+  brokerage_per_order: 20
+  gst_pct: 0.18                 # on brokerage + exchange + SEBI
+  sebi_pct: 0.000001            # Rs 10 / crore
+  stamp_buy_pct: 0.00003        # 0.003% on buy premium (since 2020-07-01)
+  rates:                        # dated: the row with the latest from <= trade date applies
+    - {from: "2000-01-01", stt_sell_pct: 0.0005,   exch_pct: 0.00053}
+    - {from: "2023-04-01", stt_sell_pct: 0.000625, exch_pct: 0.00053}
+    - {from: "2024-10-01", stt_sell_pct: 0.001,    exch_pct: 0.0003503}
+    - {from: "2026-04-01", stt_sell_pct: 0.0015,   exch_pct: 0.0003503}
+
+margin:                         # rough capital estimate, not exchange SPAN
+  short_pct_of_notional: 0.09   # short option ~ SPAN + exposure as a share of spot x qty; long = premium paid
+
+sar:                            # Experiment D: bull-trap stop-and-reverse into long PE
+  enabled: false
+  entry_before: "10:00"         # bull trade filled at or before this
+  max_duration: 30              # ... and lasted <= this many minutes, or exited on a leg SL
+  max_mfe: 15                   # ... and spot never rose this many points
+  strike: atm                   # long PE strike for the SAR leg
+  lots: 4
+  sl_pct: 0.25
+  tp_pivot: false
+
+bear:                           # Experiment C defaults for the standalone bear leg
+  enabled: false
+  guards: [F1_EXHAUST, F2_MIDDAY, F3_WEEKEND, F4_GAP_RED]
+  legs:
+    pe: {side: BUY, lots: 4, sl_pct: 0.25, strike: atm}
+    ce: {side: SELL, lots: 0, sl_pct: 0.25, strike: atm}
+
+analysis:
+  in_sample: ["2021-01-01", "2023-12-31"]
+  out_sample: ["2024-01-01", "2026-12-15"]
+  max_winner_rs_removed: 0.10
+  max_filters: 2

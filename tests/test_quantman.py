@@ -114,3 +114,22 @@ def test_guards():
     bear = load_config(["strategy.direction=bear", "guards.active=[F4_GAP_RED]"])
     assert E.guard_blocks(bear, {**base, "entry_time": "09:18", "first_red": False}) == "F4_GAP_RED"
     assert E.guard_blocks(bear, {**base, "entry_time": "09:18", "first_red": True}) is None
+
+
+def test_long_leg_take_profit_and_sl_priority():
+    cfg = load_config()
+    lc = {"side": "BUY", "lots": 4, "sl_pct": 0.25, "strike": "atm", "tp_pct": 0.375}
+    T, Tx = pd.Timestamp("2024-01-02 10:00"), pd.Timestamp("2024-01-02 10:05")
+    leg = E._leg(cfg, lc, _opt([(100, 110, 95, 105), (105, 140, 104, 130)]), "PE", T, Tx, 21000.0, Gaps(), T)
+    assert leg["why"] == "PE_TP" and leg["exit"] == pytest.approx(137.5)
+    leg = E._leg(cfg, lc, _opt([(100, 110, 95, 105), (145, 150, 140, 148)]), "PE", T, Tx, 21000.0, Gaps(), T)
+    assert leg["exit"] == 145                                        # gapped above the target -> open
+    leg = E._leg(cfg, lc, _opt([(100, 140, 70, 120)]), "PE", T, Tx, 21000.0, Gaps(), T)
+    assert leg["why"] == "PE_SL"                                     # TP and SL in one bar -> SL first
+
+
+def test_load_config_path_and_override(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text((__import__("strategy_lab.quantman", fromlist=["CONFIG"]).CONFIG).read_text())
+    cfg = load_config(["legs.ce.lots=1"], path=p)
+    assert cfg["legs"]["ce"]["lots"] == 1

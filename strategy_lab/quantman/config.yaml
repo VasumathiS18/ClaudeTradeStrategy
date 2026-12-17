@@ -26,6 +26,16 @@ indicators:
 
 strategy:
   direction: bull               # bull: Close>ST & RSI>rsi_min & Close>R1, exit Close<ST | bear: Close<ST & RSI<rsi_max & Close<S1, exit Close>ST
+  setup: st_rsi_pivot           # st_rsi_pivot (above) | bear_pivot_mom | bear_orb15 | bear_orb30 (bear setups exit on Close > ST)
+
+setups:
+  bear_pivot_mom:               # Close < ST AND Close < pivot P AND rsi_lo <= RSI <= rsi_hi AND ST turned down <= st_age_max candles ago;
+    rsi_lo: 32                  # a 09:18 entry also needs a red 09:15 candle
+    rsi_hi: 48
+    st_age_max: 20
+  bear_orb:                     # Close < opening-range low (09:15-09:30 or 09:15-09:45) AND Close < ST AND rsi_lo < RSI < rsi_hi
+    rsi_lo: 28
+    rsi_hi: 50
 
 entry:
   rsi_min: 70                   # bull
@@ -44,7 +54,7 @@ guards:                         # structural entry guards (skip the signal; the 
 
 exit:
   square_off: "15:14"
-  tp_pivot: false               # take profit when spot touches the daily pivot P (fill next 1-min open); SAR mode 2
+  tp_pivot: false               # spot take-profit, fill next 1-min open: P | S1S2 (bear: S1, or S2 if entered below S1; bull: R1/R2) | false
   trail:
     mode: none                  # none | st_tighten (exit on ST(10, tight_mult) once armed) | breakeven (exit if close < entry spot + offset)
     trigger: pts                # pts | atr (x 3-min ATR at entry) | pct (% of entry spot)
@@ -56,6 +66,7 @@ legs:
   pe: {side: SELL, lots: 2, sl_pct: 0.25, strike: premium}   # copy-9: 2 lots short PE; lots 0 = no leg
   ce: {side: BUY,  lots: 4, sl_pct: 0.25, strike: premium}   # copy-9: 4 lots long CE (copy-8: 1/1)
   # strike: premium (nearest target_premium) | atm (spot rounded to strike_step) | itm1 | itm2 | otm1
+  # optional per leg: tp_pct (premium take-profit, e.g. 0.375 = 1.5R against a 25% SL)
   strike_step: 50
   target_premium: 250
   expiry_day_rule: same_day     # same_day (Quantman) | roll (use next week's contract on expiry day)
