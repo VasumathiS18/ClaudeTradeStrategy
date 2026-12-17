@@ -145,7 +145,7 @@ def main() -> None:
 
     out = root_path("reports") / "st_rsi_pivot_NIFTY"
     out.mkdir(parents=True, exist_ok=True)
-    t.to_parquet(out / f"trades_{a.start}_{a.end}_rsi{int(a.rsi)}.parquet")
+    t.to_parquet(out / f"trades_{a.start}_{a.end}_rsi{int(a.rsi)}{'_noR1' if a.no_r1 else ''}.parquet")
     pd.set_option("display.width", 250)
     pd.set_option("display.max_columns", 30)
     print(f"{len(seen)} days {a.start} -> {a.end}, RSI > {a.rsi:g}; signal days: {t.loc[t['mode'] == 'ONCE', 'date'].nunique()}")
