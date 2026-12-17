@@ -54,6 +54,8 @@ def main() -> None:
         ("D. Net impact when added to the baseline bull leg", rd("expD_sar_impact")), ("", n("expD")),
         ("E. Conditional profit protection", long_to_wide(rd("expE_trailing"))),
         ("E. Are the big winners kept?", rd("expE_big_winners")), ("E. Exit mix", rd("expE_exit_mix")), ("", n("expE")),
+        ("Expiry-day contract: same-day expiry (Quantman) vs roll to next week", rd("expiry_day_rule")
+         if (out / "expiry_day_rule.csv").exists() else "not run"), ("", n("expiry")),
         ("Portfolio picks", rd("portfolio_picks")),
         ("Portfolio (daily P&L, historical lots)", port), ("Portfolio by year (net Rs)", rd("portfolio_by_year")),
         ("Bull vs bear correlation", rd("portfolio_correlation")), ("Equity", out / "equity_v2_portfolio.png"),
