@@ -22,29 +22,29 @@ from strategy_lab.config import load_settings, load_strategy_config, root_path
 _DATA: dict = {}
 
 
-def period_bounds(cfg: dict, symbol: str, bpd: int) -> tuple[pd.Timestamp, pd.Timestamp]:
-    p = cfg["periods"]["intraday" if bpd > 1 else "daily"]
-    start = p["start"][symbol] if isinstance(p["start"], dict) else p["start"]
-    return pd.Timestamp(start), pd.Timestamp(p["split"])
+def period_bounds(cfg: dict, symbol: str, bpd: int, volume: bool = False) -> tuple[pd.Timestamp, pd.Timestamp]:
+    p = cfg["periods"]["daily" if bpd == 1 else "intraday_volume" if volume else "intraday"]
+    return tuple(pd.Timestamp(v[symbol] if isinstance(v, dict) else v) for v in (p["start"], p["split"]))
 
 
-def alpha_signals(bars: pd.DataFrame, window: int, n: int, rules) -> dict[str, np.ndarray] | None:
-    """{rule: +1/0/-1 per bar}, or None when the formula needs volume the bars do not have."""
+def alpha_signals(bars: pd.DataFrame, window: int, n: int, rules) -> tuple[dict[str, np.ndarray] | None, bool]:
+    """({rule: +1/0/-1 per bar}, uses volume); None when the formula needs volume the bars do not have."""
+    a = Alphas(bars, window)
     try:
-        pct = percentile(Alphas(bars, window).compute(n), window)
+        pct = percentile(a.compute(n), window)
     except KeyError:
-        return None
-    return {r: signal(pct, r) for r in rules}
+        return None, True
+    return {r: signal(pct, r) for r in rules}, a.used_volume
 
 
 def _one(job) -> list[dict]:
     cfg, symbol, tf, n = job
     bars, bpd = _DATA[symbol, tf]
-    sigs = alpha_signals(bars, cfg["timeframes"][tf]["rank_window"], n, cfg["rules"])
-    base = {"symbol": symbol, "tf": tf, "alpha": n, "industry_proxy": n in INDUSTRY}
+    sigs, volume = alpha_signals(bars, cfg["timeframes"][tf]["rank_window"], n, cfg["rules"])
+    base = {"symbol": symbol, "tf": tf, "alpha": n, "uses_volume": volume, "industry_proxy": n in INDUSTRY}
     if sigs is None:
         return [{**base, "rule": r, "status": "needs volume"} for r in cfg["rules"]]
-    start, split = period_bounds(cfg, symbol, bpd)
+    start, split = period_bounds(cfg, symbol, bpd, volume)
     keep = bars.index >= start
     idx = bars.index[keep]
     o, c, cost = bars["open"].to_numpy(), bars["close"].to_numpy(), cfg["cost_round_trip"]

@@ -22,8 +22,23 @@ def weekly(daily: pd.DataFrame) -> pd.DataFrame:
     return w if daily.index[-1].dayofweek >= 4 else w.iloc[:-1]
 
 
+def option_volume(raw: Path, symbol: str) -> pd.Series | None:
+    """Contracts traded per minute in the nearest weekly expiry around the money (CE + PE).
+
+    Stand-in for index futures volume, which Dhan does not keep by the minute for expired contracts.
+    """
+    path = raw / "volume" / f"{symbol}_opt_1min.parquet"
+    if not path.exists():
+        return None
+    v = pd.read_parquet(path).set_index("ts").sort_index()
+    return (v["ce_volume"] + v["pe_volume"]).between_time("09:15", "15:29")
+
+
 def minutes(raw: Path, symbol: str, daily: pd.DataFrame, min_bars: int = 370) -> pd.DataFrame:
-    """Full 375-minute days only. Days absent from the daily file (mock and Saturday sessions) are dropped."""
+    """Full 375-minute days only. Days absent from the daily file (mock and Saturday sessions) are dropped.
+
+    With option volume on disk, `volume` is added. It is NaN on days that have none.
+    """
     m = pd.read_parquet(raw / f"{symbol}_1min.parquet").between_time("09:15", "15:29")
     m = m[~m.index.duplicated()].sort_index()
     day = m.index.normalize()
@@ -35,16 +50,25 @@ def minutes(raw: Path, symbol: str, daily: pd.DataFrame, min_bars: int = 370) ->
     m["close"] = m["close"].groupby(m.index.normalize()).ffill().bfill()
     for k in ("open", "high", "low"):
         m[k] = m[k].fillna(m["close"])
-    return m[list(OHLC)]
+    m = m[list(OHLC)]
+    vol = option_volume(raw, symbol)
+    if vol is not None:
+        vol = vol.reindex(m.index)
+        has = vol.notna().groupby(m.index.normalize()).transform("mean") > 0.9
+        m["volume"] = vol.fillna(0).where(has)
+    return m
 
 
 def intraday(m: pd.DataFrame, size: int) -> pd.DataFrame:
-    """`size`-minute bars labelled by start. No volume: Dhan has none for the index before Dec 2025."""
+    """`size`-minute bars labelled by start. Volume only if the minutes carry it."""
     if MINUTES % size:
         raise ValueError(f"{size} does not divide {MINUTES}")
     a = {k: m[k].to_numpy().reshape(-1, size) for k in OHLC}
-    return pd.DataFrame({"open": a["open"][:, 0], "high": a["high"].max(1), "low": a["low"].min(1),
-                         "close": a["close"][:, -1]}, index=m.index[::size])
+    out = pd.DataFrame({"open": a["open"][:, 0], "high": a["high"].max(1), "low": a["low"].min(1),
+                        "close": a["close"][:, -1]}, index=m.index[::size])
+    if "volume" in m:
+        out["volume"] = m["volume"].to_numpy().reshape(-1, size).sum(1)
+    return out
 
 
 def load_all(raw: Path, symbol: str, timeframes) -> dict[str, tuple[pd.DataFrame, int]]:

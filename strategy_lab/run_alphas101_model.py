@@ -29,7 +29,7 @@ def _block(job):
     ret = bar_returns(bars["open"].to_numpy(), bars["close"].to_numpy(), bpd)
     names, sig = [], []
     for n in ALPHAS:
-        s = alpha_signals(bars, cfg["timeframes"][tf]["rank_window"], n, cfg["rules"])
+        s, _ = alpha_signals(bars, cfg["timeframes"][tf]["rank_window"], n, cfg["rules"])
         for rule, x in (s or {}).items():
             names.append((n, rule))
             sig.append(x)

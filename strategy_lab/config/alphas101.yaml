@@ -15,6 +15,8 @@ min_trades: 30
 periods:                    # start: after warm-up, and after index opens became real (NIFTY: late 2010)
   daily:    {start: "2012-01-01", split: "2019-01-01"}
   intraday: {start: {NIFTY: "2021-07-01", SENSEX: "2022-04-01"}, split: "2024-01-01"}
+  # formulas that need volume on intraday bars; option volume starts 2020-12 (NIFTY) and 2023-05 (SENSEX)
+  intraday_volume: {start: {NIFTY: "2021-07-01", SENSEX: "2024-01-01"}, split: {NIFTY: "2024-01-01", SENSEX: "2025-07-01"}}
 model:
   first_year: 2015          # walk-forward: each year uses only signals chosen on earlier years
   top_n: 10
