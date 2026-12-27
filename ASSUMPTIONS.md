@@ -137,3 +137,15 @@ Self-contained signal logic (no ORB / candle-pattern code); only the generic opt
 | L1 | Indicators | NIFTY spot 3-min (user): Supertrend(10,3) on Wilder ATR, SMA20, SMA50, RSI(14), ADX(14), ROC(5), breakout-bar body, distance beyond box in ATR(14). Continuous across sessions, read at the signal bar close. |
 | L2 | Learning | Winners vs losers + L2 logistic regression (scipy; sklearn not installed) on 2020-12..2023; rule search over all <= 3-condition combinations of 13 pre-listed conditions x W1/W2 x HOLD/TP30-60 (3,780 variants) chosen by 2020-23 net profit (>= 150 trades), checked on 2024-26; yearly walk-forward 2022-26 (>= 50 trades per training year). |
 | L3 | Capital scaling | Start Rs 2.5L; size = 10% of capital rounded down to the last Rs 50k level (up and down, floor Rs 50k); whole lots of 65; 20% stop of fill. Reports on scaled trades measure each day vs capital at that day's start. |
+
+## 101 Formulaic Alphas (`alphas101/`, config/alphas101.yaml, 2026-12-27)
+| # | Item | Choice |
+|---|---|---|
+| A1 | Cross-sectional operators | An index has no basket, so `rank` = percentile in the index's own last 252 bars (52 for weekly), `scale` = divided by the sum of absolute values over that window, `indneutralize` = minus the mean over that window. The 18 formulas that use industry groups are therefore the loosest adaptations (`industry_proxy` in scan.csv). |
+| A2 | Inputs | VWAP = (high+low+close)/3 (agrees in sign with the 1-min VWAP on 93–95% of 2026 days); `adv` = mean volume; `cap` = close; six formulas that compare prices with fixed numbers see the price rescaled to 50. |
+| A3 | Position | Alpha's percentile in its own last 252 (52) values: "always" = long above the middle, short below; "strong" = long in the top fifth, short in the bottom fifth. The paper's sign is kept. |
+| A4 | Fills | Next bar's open; intraday positions close at the last bar. A trade = one unbroken run of the same position. |
+| A5 | Cost | 8 bps a round trip in every year: index futures at rates since 2026-04-01 (STT 0.05% on the sell side) plus about 1 bp slippage a side. |
+| A6 | Periods | Daily/weekly 2012–2018 and 2019–2026-12. NIFTY's daily open equals the previous close before late 2010, so nothing earlier is traded. Intraday NIFTY 2021-07 on, SENSEX 2022-04 on, split at 2024. |
+| A7 | Intraday volume | Dhan has no index minute volume before December 2025, so only the 31 formulas without volume are tested on 5/15/25/75-minute bars. |
+| A8 | Chance test | Positions are shifted in time by every possible number of days; the p-value is the share of shifts that earn at least as much. q-values (Benjamini-Hochberg) cover all tests in the scan. |

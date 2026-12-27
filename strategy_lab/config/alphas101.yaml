@@ -1,0 +1,20 @@
+# 101 Formulaic Alphas on NIFTY / SENSEX (strategy_lab/run_alphas101.py)
+symbols: [NIFTY, SENSEX]
+timeframes:                 # rank_window = bars behind rank / scale / neutralise and the final percentile
+  week: {rank_window: 52}
+  day:  {rank_window: 252}
+  75m:  {rank_window: 252}
+  25m:  {rank_window: 252}
+  15m:  {rank_window: 252}
+  5m:   {rank_window: 252}
+rules: [always, strong]     # always = long/short around the middle; strong = top/bottom fifth only
+# Round trip on index futures at rates in force since 2026-04-01, applied to every year:
+# STT 5.0 bps (sell side) + exchange, stamp, SEBI, brokerage, GST ~0.9 bps + slippage ~1 bp a side.
+cost_round_trip: 0.0008
+min_trades: 30
+periods:                    # start: after warm-up, and after index opens became real (NIFTY: late 2010)
+  daily:    {start: "2012-01-01", split: "2019-01-01"}
+  intraday: {start: {NIFTY: "2021-07-01", SENSEX: "2022-04-01"}, split: "2024-01-01"}
+model:
+  first_year: 2015          # walk-forward: each year uses only signals chosen on earlier years
+  top_n: 10
