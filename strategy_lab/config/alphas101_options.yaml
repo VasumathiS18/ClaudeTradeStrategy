@@ -1,0 +1,26 @@
+# 101 Formulaic Alphas as intraday option BUYING (strategy_lab/run_alphas101_options.py)
+symbols:
+  NIFTY:  {step: 50,  lot: 65, slippage: 0.5, start: "2021-03-01", split: "2024-01-01"}
+  SENSEX: {step: 100, lot: 20, slippage: 1.5, start: "2023-10-01", split: "2025-05-01"}
+candles: [3, 5, 15]          # minutes
+rank_window: 252             # candles behind rank / scale / neutralise and the final percentile
+charts: [index, option]      # where the formula is computed
+levels: {strong: 0.8, extreme: 0.9}   # signal when the formula enters its top (bottom) share of recent values
+directions: {paper: 1, reversed: -1}
+strike_itm: 1                # steps in the money at the moment of entry
+stop: 0.20
+targets: {T20: 0.20, T40: 0.40, T60: 0.60, HOLD: null}
+first_entry: "09:30"
+last_entry: "14:30"
+exit_time: "15:15"
+max_trades_per_day: 3
+capital_per_trade: 25000     # whole lots; a trade is skipped when one lot costs more
+charges:                     # rates in force since 2026-04-01, applied to every year
+  brokerage_per_order: 20
+  stt_sell_pct: 0.0015
+  exchange_txn_pct: 0.0003503
+  sebi_pct: 0.000001
+  stamp_buy_pct: 0.00003
+  gst_pct: 0.18
+min_trades: 100
+gap_time_value: 1.0          # share of the last time value kept when a price is missing; 0 = lowest fair price
