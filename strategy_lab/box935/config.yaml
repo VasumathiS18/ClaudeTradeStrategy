@@ -51,6 +51,13 @@ fields:
       - {key: ce_exit, label: "CE: then exit below", type: number, default: 65, min: 0, max: 100}
       - {key: pe_arm, label: "PE: RSI must first drop to", type: number, default: 35, min: 0, max: 100}
       - {key: pe_exit, label: "PE: then exit above", type: number, default: 35, min: 0, max: 100}
+      - key: rsi_check
+        label: Check the RSI exit
+        type: choice
+        default: live
+        choices:
+          - [live, Every minute]
+          - [close, When a candle closes]
       - {key: square_off, label: Close everything at, type: time, default: "15:15", min: "09:20", max: "15:29"}
   - group: Extras (not in your rules)
     items:

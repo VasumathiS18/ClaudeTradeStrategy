@@ -32,7 +32,7 @@ class Market:
     rsi_days: list[tuple]                              # every session incl. short ones: (date, minutes, closes), for indicators
     left_out: dict[str, str]                           # sessions that cannot be tested: {date: reason}
     read_year: Callable[[str], dict]                   # year -> {date: (bars, est)}, see load_year
-    rsi: dict = field(default_factory=dict)            # readings already worked out, see engine.rsi_readings
+    rsi: dict = field(default_factory=dict)            # already worked out, see engine.rsi_readings and rsi_live
     _years: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 

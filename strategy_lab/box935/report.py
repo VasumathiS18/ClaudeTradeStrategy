@@ -14,8 +14,8 @@ from pathlib import Path
 import numpy as np
 
 from strategy_lab.box935 import load_config
-from strategy_lab.box935.data import CLOSE, POINT, Market, load
-from strategy_lab.box935.engine import clock, rsi_readings, simulate
+from strategy_lab.box935.data import CLOSE, MINUTES, POINT, Market, load
+from strategy_lab.box935.engine import clock, rsi_live, rsi_readings, simulate
 from strategy_lab.quantman import data as D
 
 PAGE = Path(__file__).with_name("page.html")
@@ -36,17 +36,24 @@ def signed(v: float) -> str:
     return f"{v:+g}%".replace("-", "\u2212")
 
 
+def rsi_text(v: float, edge: float) -> str:
+    """RSI to one decimal, or as many as it takes not to look equal to the level it just missed or crossed (64.96, not 65.0)."""
+    return next((s for n in range(1, 6) if float(s := f"{v:.{n}f}") != edge or v == edge), f"{v}")
+
+
 def reason(t: dict) -> str:
     return ("LOSS" if t["px_chk"] <= t["buy"] else "SMALL") if t["why"] == "CHECK" else t["why"]
 
 
 def rules(p: dict) -> dict:
     """The condition behind each exit reason, in words, for these parameters."""
+    live = p["rsi_check"] == "live"
     wait = f"{p['wait_min']} min" + (f" ({p['late_wait_min']} min if bought from {p['late_from']})" if p["late_from"] <= p["last_entry"] else "")
     out = {"LOSS": f"After {wait} the option was at or below the buy price (it had to be above {signed(p['check_pct'])})",
            "SMALL": f"After {wait} the option was in profit, but not above {signed(p['check_pct'])}",
-           "RSI": f"CE: {p['rsi_tf']}-min RSI reached {p['ce_arm']:g}, then closed below {p['ce_exit']:g}. "
-                  f"PE: RSI dropped to {p['pe_arm']:g}, then closed above {p['pe_exit']:g}",
+           "RSI": f"CE: a {p['rsi_tf']}-min candle closed with RSI at {p['ce_arm']:g} or more, then RSI {'fell' if live else 'closed'} below {p['ce_exit']:g}. "
+                  f"PE: RSI closed at {p['pe_arm']:g} or less, then {'rose' if live else 'closed'} above {p['pe_exit']:g}"
+                  + (". RSI is checked every minute" if live else ""),
            "TIME": f"No other exit came before {p['square_off']}",
            "DATA_END": "No option price was available later in the day"}
     if p["fallback_pct"] is not None:
@@ -61,7 +68,8 @@ def rules(p: dict) -> dict:
 def condition(t: dict, p: dict) -> str:
     """One or two sentences: the exact values that closed this trade."""
     buy, out, up = t["buy"], clock(t["t_out"]), t["side"] == "CE"
-    tf, ends = p["rsi_tf"], ("below", p["ce_exit"]) if up else ("above", p["pe_exit"])
+    tf, live, arm = p["rsi_tf"], p["rsi_check"] == "live", p["ce_arm"] if up else p["pe_arm"]
+    ends = ("below", p["ce_exit"]) if up else ("above", p["pe_exit"])
     if t["why"] == "CHECK":
         return (f"At {out}, {t['t_out'] - t['t_in']} min after buying, the option was at {px(t['px_chk'])}, {gain(t['px_chk'], buy)} on the buy price "
                 f"of {px(buy)}. It had to be above {px(t['need'])} ({signed(p['check_pct'])}) to stay in.")
@@ -72,16 +80,20 @@ def condition(t: dict, p: dict) -> str:
                 f"At {out} it {fell}, the exit line at {signed(p['fallback_pct'])}.")
     if t["why"] == "RSI":
         far = f", went to {t['ext_v']:.1f} by {clock(t['ext_t'])}" if t["ext_t"] != t["arm_t"] else ""
-        return (f"{tf}-min RSI was {t['arm_v']:.1f} at {clock(t['arm_t'])}{far}, and closed at {t['rsi_out']:.1f} at {out}, "
+        if t["t_out"] == t["t_chk"]:
+            return (f"{tf}-min RSI closed at {t['arm_v']:.1f} at {clock(t['arm_t'])}, but when the {t['wait']}-min hold ended at {out} it was "
+                    f"already back {ends[0]} {ends[1]:g}, at {rsi_text(t['rsi_out'], ends[1])}.")
+        how = ("fell to" if up else "rose to") if live else "closed at"
+        return (f"{tf}-min RSI closed at {t['arm_v']:.1f} at {clock(t['arm_t'])}{far}, and {how} {rsi_text(t['rsi_out'], ends[1])} at {out}, "
                 f"back {ends[0]} {ends[1]:g}.")
     if t["why"] == "TIME":
         if t["t_chk"] is None:
             return f"The {t['wait']}-min hold was not over by {p['square_off']}, so it closed at the day's exit time."
         if t["arm_t"] is not None:
-            what = f"RSI got to {t['arm_v']:.1f} at {clock(t['arm_t'])} and did not close back {ends[0]} {ends[1]:g} before that"
+            turn = ("fall" if up else "rise") if live else "close"
+            what = f"RSI got to {t['arm_v']:.1f} at {clock(t['arm_t'])} and did not {turn} back {ends[0]} {ends[1]:g} before that"
         elif t["ext_v"] is not None:
-            what = (f"RSI {'peaked' if up else 'bottomed'} at {t['ext_v']:.1f}, so it never "
-                    f"{'reached ' + format(p['ce_arm'], 'g') if up else 'dropped to ' + format(p['pe_arm'], 'g')}")
+            what = f"no {tf}-min candle closed with RSI at {arm:g} or {'more' if up else 'less'} (the {'highest' if up else 'lowest'} was {rsi_text(t['ext_v'], arm)})"
         else:
             what = "there was no RSI reading"
         kept = "" if p["fallback_pct"] is None else f", and the profit never fell back to {signed(p['fallback_pct'])}"
@@ -111,11 +123,13 @@ def steps(t: dict, p: dict) -> list[list[str]]:
                  "exit" if why == "CHECK" else "ok" if after else "skip"])
     arm, leave = (p["ce_arm"], p["ce_exit"]) if up else (p["pe_arm"], p["pe_exit"])
     armed = after and t["arm_t"] is not None
-    far = "no reading" if t["ext_v"] is None else f"{'Highest' if up else 'Lowest'} {t['ext_v']:.1f} at {clock(t['ext_t'])}"
-    rows.append([f"{p['rsi_tf']}-min RSI {'reaches' if up else 'drops to'} {arm:g}",
+    far = "no reading" if t["ext_v"] is None else f"{'Highest' if up else 'Lowest'} {rsi_text(t['ext_v'], arm)} at {clock(t['ext_t'])}"
+    live = p["rsi_check"] == "live"
+    rows.append([f"{p['rsi_tf']}-min candle closes with RSI at {arm:g} or {'more' if up else 'less'}",
                  f"{t['arm_v']:.1f} at {clock(t['arm_t'])}" if armed else far if after else gone, "ok" if armed else "no" if after else "skip"])
-    rows.append([f"After that, RSI closes {'below' if up else 'above'} {leave:g}",
-                 f"{t['rsi_out']:.1f} at {clock(t['t_out'])}" if why == "RSI" else "Did not happen" if after else gone,
+    rows.append([f"After that, RSI {('falls' if up else 'rises') if live else 'closes'} {'below' if up else 'above'} {leave:g}"
+                 + (" (checked every minute)" if live else ""),
+                 f"{rsi_text(t['rsi_out'], leave)} at {clock(t['t_out'])}" if why == "RSI" else "Did not happen" if after else gone,
                  "exit" if why == "RSI" else "no" if after else "skip"])
     if p["fallback_pct"] is not None:
         rows.append([f"Profit falls back to {signed(p['fallback_pct'])} (option at {px(t['back'])})",
@@ -155,19 +169,24 @@ def candles(a: np.ndarray, tf: int) -> list[list[int]]:
 
 
 def day_payload(m: Market, p: dict, d: str) -> dict:
-    """Charts and exit checks of one session: NIFTY and option candles, RSI readings (and those that counted), what each rule did."""
-    i, tf = m.dates.index(d), p["signal_tf"]
+    """Charts and exit checks of one session: NIFTY and option candles, RSI at candle closes (and by minute, if it is checked live), what each
+    rule did. dots = the RSI values that counted, [minute, value, text]: where it reached the level, then where it sold."""
+    i, tf, key = m.dates.index(d), p["signal_tf"], (p["rsi_tf"], p["rsi_len"])
+    live = rsi_live(m, *key)[d] if p["rsi_check"] == "live" else None
     opts, _ = m.options(i)
-    rsi = [[t, round(v, 2)] for t, v in rsi_readings(m, p["rsi_tf"], p["rsi_len"])[d] if v is not None]
+    rsi = [[t, round(v, 2)] for t, v in rsi_readings(m, *key)[d] if v is not None]
     trades = {}
     for t in simulate(m, {**p, "from": d, "to": d})["trades"]:
         a = opts[(t["side"], t["strike"])]
-        table = [[x, v, int(m.spot[i][x - 1, CLOSE]), int(a[x - 1, CLOSE]) or None] for x, v in rsi if x > 0]
-        dots = [[t["arm_t"], round(t["arm_v"], 1)]] if t["arm_t"] is not None and t["why"] != "CHECK" else []
+        dots = [[t["arm_t"], round(t["arm_v"], 2), f"{t['arm_v']:.1f}"]] if t["arm_t"] is not None and t["why"] != "CHECK" else []
+        price, rows = {x: int(a[x - 1, CLOSE]) or None for x in range(1, MINUTES + 1)}, {x: v for x, v in rsi if x > 0}
         if t["why"] == "RSI":
-            dots.append([t["t_out"], round(t["rsi_out"], 1)])
+            out, v = t["t_out"], t["rsi_out"]
+            dots.append([out, round(v, 2), rsi_text(v, p["ce_exit"] if t["side"] == "CE" else p["pe_exit"])])
+            price[out], rows[out] = t["raw_out"], round(v, 2)
+        table = [[x, rows[x], int(m.spot[i][x - 1, CLOSE]), price[x]] for x in sorted(rows)]
         trades[t["k"]] = {"steps": steps(t, p), "bars": candles(a, tf), "table": table, "dots": dots}
-    return {"tf": tf, "spot": candles(m.spot[i], tf), "rsi": rsi, "trades": trades}
+    return {"tf": tf, "spot": candles(m.spot[i], tf), "rsi": rsi, "live": live and [v and round(v, 2) for v in live], "trades": trades}
 
 
 def page(boot: dict) -> str:

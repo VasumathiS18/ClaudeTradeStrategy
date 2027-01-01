@@ -12,7 +12,7 @@ import pytest
 from strategy_lab.box935 import check_params, load_config
 from strategy_lab.box935 import data as M
 from strategy_lab.box935 import report as R
-from strategy_lab.box935.engine import clock, hm, rsi, rsi_readings, simulate
+from strategy_lab.box935.engine import clock, hm, rsi, rsi_live, rsi_readings, simulate
 from strategy_lab.box935.serve import Handler, Server
 
 CFG, DAY = load_config(), "2026-01-05"
@@ -29,12 +29,14 @@ def bars(start, moves=(), wicks=()):
     return a
 
 
-def market(moves, ce=None, pe=None, rsi=(), wicks=()):
-    """One day: box 25990-26010, NIFTY at 26000 until it `moves`; CE 25950 and PE 26050 are the ITM1 options of a break."""
+def market(moves, ce=None, pe=None, rsi=(), live=(), wicks=()):
+    """One day: box 25990-26010, NIFTY at 26000 until it `moves`; CE 25950 and PE 26050 are the ITM1 options of a break.
+    rsi = (minute, RSI) at candle closes, live = (minute, RSI) in between; each holds until the next of either."""
     spot = bars(26000, moves, [(20, 26010, 25990), *wicks])
     opts = {("CE", 25950): bars(100) if ce is None else ce, ("PE", 26050): bars(100) if pe is None else pe}
     m = M.Market([DAY], ["2026-01-06"], spot[None], [(DAY, np.arange(375), spot[:, 3])], {}, lambda y: {DAY: (opts, {})})
     m.rsi[15, 14] = {DAY: [(0, 50.0), *rsi]}
+    m.rsi[15, 14, "live"] = {DAY: [max((x for x in [(0, 50.0), *rsi, *live] if x[0] <= t), key=lambda x: x[0])[1] for t in range(376)]}
     return m
 
 
@@ -105,6 +107,7 @@ def test_profit_falls_back():
     assert brief(trades(market([(35, UP)], ce=touched), fallback_pct=None))[0][3:] == ("15:15", 120, "TIME")
 
 
+@pytest.mark.parametrize("check", ["live", "close"])
 @pytest.mark.parametrize("move, readings, out", [
     (UP, [(90, 66.0), (105, 70.0), (120, 64.9)], ("11:15", "RSI")),       # the last closed candle at the check counts
     (UP, [(60, 70.0), (90, 64.0), (105, 64.5)], ("15:15", "TIME")),       # above 65 only during the hold does not
@@ -113,10 +116,26 @@ def test_profit_falls_back():
     (DOWN, [(90, 34.0), (105, 36.0)], ("11:00", "RSI")),
     (DOWN, [(90, 36.0), (105, 34.0), (120, 35.5)], ("11:15", "RSI")),
 ])
-def test_rsi_exit(move, readings, out):
+def test_rsi_exit_at_candle_closes(move, readings, out, check):
     high = bars(100, [(96, 120)])
-    t = brief(trades(market([(35, move)], ce=high, pe=high, rsi=readings)))[0]
+    t = brief(trades(market([(35, move)], ce=high, pe=high, rsi=readings), rsi_check=check))[0]
     assert (t[3], t[5]) == out
+
+
+@pytest.mark.parametrize("move, readings, live, out, at_close", [
+    (UP, [(90, 66.0), (105, 70.0), (120, 60.0)], [(110, 65.0), (112, 64.9)], "11:07 RSI", "11:15 RSI"),     # mid-candle; 65 itself is not below 65
+    (UP, [(90, 60.0), (105, 64.0)], [(97, 70.0), (99, 60.0)], "15:15 TIME", "15:15 TIME"),                 # it has to close at 65 first
+    (UP, [(105, 66.0)], [(104, 64.0)], "15:15 TIME", "15:15 TIME"),                                         # below 65 before that does not count
+    (UP, [(90, 66.0)], [(93, 64.0)], "10:51 RSI", "15:15 TIME"),                                            # already back below when the hold ends
+    (UP, [(90, 66.0)], [(93, 64.0), (95, 66.0)], "15:15 TIME", "15:15 TIME"),                               # a dip inside the hold does not count
+    (DOWN, [(105, 34.0), (120, 36.0)], [(107, 35.0), (108, 35.1)], "11:03 RSI", "11:15 RSI"),
+])
+def test_rsi_exit_checked_every_minute(move, readings, live, out, at_close):
+    high = bars(100, [(96, 120)])
+    m = market([(35, move)], ce=high, pe=high, rsi=readings, live=live)
+    for check, want in (("live", out), ("close", at_close)):
+        t = brief(trades(m, rsi_check=check))[0]
+        assert f"{t[3]} {t[5]}" == want
 
 
 def test_stop_and_target():
@@ -137,6 +156,20 @@ def test_rsi_is_wilder_and_runs_across_days():
     got = rsi_readings(m, 15, 14)
     assert [t for t, _ in got["d1"]][:3] == [0, 15, 30] and got["d1"][-1][0] == 375
     assert got["d2"][0] == (0, got["d1"][-1][1]) and [t for t, _ in got["d2"]] == [0, 15, 30, 45, 60]
+
+
+def test_live_rsi_is_what_a_chart_shows_at_that_minute():
+    r, days = np.random.default_rng(1), []
+    for d, mins in (("d1", np.arange(375)), ("d2", np.arange(60)), ("d3", np.delete(np.arange(375), [50, 89]))):      # a short day, lost minutes
+        days.append((d, mins, 2_600_000 + r.integers(-900, 900, len(mins)).cumsum()))
+    m = M.Market([], [], None, days, {}, None)
+    live, closed = rsi_live(m, 15, 14), rsi_readings(m, 15, 14)
+    both = [(live[d][t], v) for d in closed for t, v in closed[d]]
+    assert [v for v, _ in both][:16] == [None] * 16 and len(both) > 50 and all(a == b for a, b in both[16:])         # from the 2nd reading on
+    done = [int(px[mins // 15 == k][-1]) for _, mins, px in days for k in np.unique(mins // 15)]
+    now = lambda t: rsi([*done[:25 + 4 + (t - 1) // 15], int(days[2][2][days[2][1] == t - 1][0])], 14)[-1]           # finished candles, then the price now
+    assert [live["d3"][t] for t in (1, 7, 100, 375)] == [now(t) for t in (1, 7, 100, 375)]
+    assert live["d3"][51] == live["d3"][50]
 
 
 # ---------------------------------------------------------------- parameters
@@ -198,10 +231,11 @@ EXITS = {
     "SL": (dict(ce=bars(100, [(50, 80)])), {"sl_pct": 10}), "TP": (dict(ce=bars(100, [(50, 130)])), {"tp_pct": 10})}
 
 
+@pytest.mark.parametrize("check", ["live", "close"])
 @pytest.mark.parametrize("why", EXITS)
-def test_every_exit_is_explained(why):
+def test_every_exit_is_explained(why, check):
     data, given = EXITS[why]
-    m, p = market([(35, UP)], **data), params(**given)
+    m, p = market([(35, UP)], **data), params(**given, rsi_check=check)
     run = R.run_payload(m, p)
     t, day = run["trades"][0], R.day_payload(m, p, DAY)["trades"][1]
     assert t["why"] == why and why in run["rules"] and why in run["reasons"]
@@ -213,6 +247,19 @@ def test_every_exit_is_explained(why):
 def test_condition_in_words():
     t = R.run_payload(market([(35, UP)], ce=bars(100, [(96, 90)])), params())["trades"][0]
     assert t["cond"] == "At 10:51, 60 min after buying, the option was at 90.00, \u221210.4% on the buy price of 100.50. It had to be above 105.55 (+5%) to stay in."
+
+
+def test_live_rsi_exit_in_words_and_on_the_chart():
+    def day(live, **given):
+        m, p = market([(35, UP)], ce=bars(100, [(96, 120), (110, 125)]), rsi=[(90, 66.0), (105, 70.0), (120, 60.0)], live=live), params(**given)
+        return R.run_payload(m, p)["trades"][0]["cond"], R.day_payload(m, p, DAY)
+    cond, got = day([(110, 64.96)])
+    assert cond == "15-min RSI closed at 66.0 at 10:45, went to 70.0 by 11:00, and fell to 64.96 at 11:05, back below 65."
+    assert got["trades"][1]["dots"] == [[90, 66.0, "66.0"], [110, 64.96, "64.96"]] and len(got["live"]) == 376
+    assert [110, 64.96, 2602000, 12500] in got["trades"][1]["table"]                      # the price it sold at, not the minute before
+    assert day([(95, 61.0)])[0] == "15-min RSI closed at 66.0 at 10:45, but when the 60-min hold ended at 10:51 it was already back below 65, at 61.0."
+    cond, got = day([(110, 64.96)], rsi_check="close")
+    assert cond == "15-min RSI closed at 66.0 at 10:45, went to 70.0 by 11:00, and closed at 60.0 at 11:15, back below 65." and got["live"] is None
 
 
 def test_saved_copy_holds_the_whole_run(tmp_path):
