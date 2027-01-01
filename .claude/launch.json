@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "box935",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "strategy_lab.box935.serve",
+        "--no-browser"
+      ],
+      "port": 8935
+    }
+  ]
+}

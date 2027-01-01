@@ -1,0 +1,66 @@
+# 09:35 box breakout: buy the ITM1 weekly option when a 3-min NIFTY candle closes outside the 09:35-09:45 candle.
+# Rules given by the user on a call, 2027-01-01.
+
+data:                           # same keys as strategy_lab/quantman (its path helpers are reused)
+  raw_dir: null                 # null -> this checkout's raw data, else the main checkout's
+  reports_dir: null             # null -> <main checkout>/reports
+  spot_symbol: NIFTY
+  first_day: "2020-12-01"       # first session with option data; earlier spot only settles the RSI
+
+# Every parameter, once: its default is the user's rule, and the page builds its form from this list.
+# To add an indicator: add its parameters here, then use them in engine.py (simulate for entries, run_trade for exits).
+# `optional: true` means the field may be empty (null = rule off).
+fields:
+  - group: Period
+    items:
+      - {key: from, label: From, type: date, default: "2026-01-01"}
+      - {key: to, label: To, type: date, default: "2026-12-31"}
+  - group: Box and entry
+    items:
+      - {key: box_start, label: Box candle starts, type: time, default: "09:35", min: "09:15", max: "14:30"}
+      - {key: box_minutes, label: Box candle length, unit: min, type: int, default: 10, min: 1, max: 120}
+      - {key: signal_tf, label: Breakout candle, unit: min, type: int, default: 3, min: 1, max: 60}
+      - {key: buffer_pts, label: Close beyond the box by, unit: pts, type: number, default: 0, min: 0, max: 500}
+      - {key: last_entry, label: Last entry, type: time, default: "14:45", min: "09:16", max: "15:14"}
+      - {key: max_trades, label: Most trades a day, type: int, default: 3, min: 1, max: 20}
+      - key: reentry
+        label: After an exit, buy again on
+        type: choice
+        default: opposite
+        choices:
+          - [opposite, A fresh break or the other side]
+          - [fresh, A fresh break only]
+          - [any, Any close outside the box]
+      - {key: sides, label: Options to buy, type: choice, default: both, choices: [[both, CE and PE], [CE, CE only], [PE, PE only]]}
+  - group: Option
+    items:
+      - {key: strike_itm, label: Strike, type: choice, default: 1, choices: [[3, ITM3], [2, ITM2], [1, ITM1], [0, ATM], [-1, OTM1], [-2, OTM2]]}
+      - {key: expiry_day, label: Expiry days, type: choice, default: trade, choices: [[trade, Trade], [skip, Skip], [only, Only these]]}
+  - group: First check after entry
+    items:
+      - {key: wait_min, label: Hold without any exit for, unit: min, type: int, default: 60, min: 0, max: 360}
+      - {key: late_from, label: Late entries start at, type: time, default: "14:00", min: "09:15", max: "15:29"}
+      - {key: late_wait_min, label: Hold for late entries, unit: min, type: int, default: 15, min: 0, max: 360}
+      - {key: check_pct, label: Then exit unless profit is above, unit: "%", type: number, default: 5, min: -100, max: 500}
+  - group: After the check
+    items:
+      - {key: fallback_pct, label: Exit if profit falls back to, unit: "%", type: number, default: 5, min: -100, max: 500, optional: true}
+      - {key: rsi_tf, label: RSI candle, unit: min, type: int, default: 15, min: 1, max: 75}
+      - {key: rsi_len, label: RSI length, type: int, default: 14, min: 2, max: 100}
+      - {key: ce_arm, label: "CE: RSI must first reach", type: number, default: 65, min: 0, max: 100}
+      - {key: ce_exit, label: "CE: then exit below", type: number, default: 65, min: 0, max: 100}
+      - {key: pe_arm, label: "PE: RSI must first drop to", type: number, default: 35, min: 0, max: 100}
+      - {key: pe_exit, label: "PE: then exit above", type: number, default: 35, min: 0, max: 100}
+      - {key: square_off, label: Close everything at, type: time, default: "15:15", min: "09:20", max: "15:29"}
+  - group: Extras (not in your rules)
+    items:
+      - {key: sl_pct, label: Stop-loss from entry, unit: "%", type: number, default: null, min: 1, max: 100, optional: true}
+      - {key: tp_pct, label: Target from entry, unit: "%", type: number, default: null, min: 1, max: 1000, optional: true}
+      - {key: box_min_pts, label: Skip days with a box under, unit: pts, type: number, default: null, min: 0, max: 2000, optional: true}
+      - {key: box_max_pts, label: Skip days with a box over, unit: pts, type: number, default: null, min: 0, max: 2000, optional: true}
+  - group: Size and costs
+    items:
+      - {key: lots, label: Lots, type: int, default: 1, min: 1, max: 1000}
+      - {key: lot_size, label: Lot size, type: int, default: 65, min: 1, max: 1000}
+      - {key: slippage, label: Slippage per side, unit: pts, type: number, default: 0.5, min: 0, max: 50}
+      - {key: charges, label: Brokerage and taxes per lot, unit: "₹", type: number, default: 85, min: 0, max: 10000}

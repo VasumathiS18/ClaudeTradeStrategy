@@ -1,0 +1,227 @@
+"""Replay of the 09:35 box strategy on a data.Market.
+
+Box     high / low of the 1-min NIFTY bars in the box window (09:35-09:44, i.e. the 09:35-09:45 candle).
+Entry   a 3-min candle after the box closes above it -> buy CE, below it -> buy PE, at the next minute's open.
+        One position at a time, `max_trades` a day, last entry at `last_entry`. `reentry` decides what counts as a signal
+        after an exit: opposite = the other side as soon as a candle closes beyond it, the same side only on a fresh
+        break (previous candle was not outside on that side); fresh = both sides need a fresh break; any = every close outside.
+Strike  nearest 50 to the signal close (halves up), then `strike_itm` strikes in the money.
+Exit    nothing for the first `wait_min` minutes (`late_wait_min` if bought from `late_from`), unless sl_pct / tp_pct are set.
+        CHECK     at the end of the wait the option is not up more than `check_pct` % on the buy price -> out at that minute's open.
+        FALLBACK  later the option trades back down to buy price + `fallback_pct` % -> out at that level (or the open, if lower).
+        RSI       RSI on `rsi_tf`-min NIFTY candles, read at the check and at every candle close after it: once at or beyond
+                  the arm level, the first reading back inside the exit level -> out at that minute's open.
+        TIME      `square_off` open.
+        In one minute: open price first, then stop, fallback, target (the worse outcome is assumed to come first).
+Prices are integer paise. The buy price includes slippage; levels are rounded to the option tick of 0.05.
+A trade is flagged `est` when its price comes from data.far_strikes, and `stale` = minutes the option price had not moved at the exit.
+"""
+import math
+
+import numpy as np
+
+from strategy_lab.box935.data import MINUTES, POINT, STEP, Market, atm
+
+OPEN, HIGH, LOW, CLOSE = range(4)
+TICK = 5                        # option tick in paise
+
+
+def hm(s: str) -> int:
+    """'HH:MM' -> minutes after 09:15."""
+    h, m = s.split(":")
+    return int(h) * 60 + int(m) - 555
+
+
+def clock(t: int) -> str:
+    return f"{(t + 555) // 60:02d}:{(t + 555) % 60:02d}"
+
+
+def level(x: float) -> int:
+    return math.floor(x / TICK + 0.5) * TICK
+
+
+def rsi(closes: list[int], n: int) -> list:
+    """Wilder RSI: simple mean of the first n moves, then smoothed."""
+    out, g, l = [None] * len(closes), 0.0, 0.0
+    for i in range(1, len(closes)):
+        d = closes[i] - closes[i - 1]
+        u, v = (d, 0) if d > 0 else (0, -d)
+        if i <= n:
+            g += u
+            l += v
+            if i < n:
+                continue
+            g /= n
+            l /= n
+        else:
+            g = (g * (n - 1) + u) / n
+            l = (l * (n - 1) + v) / n
+        out[i] = 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+    return out
+
+
+def rsi_readings(m: Market, tf: int, n: int) -> dict[str, list]:
+    """{session: [(minute the candle has closed, RSI)]}, each list led by the last reading of the session before."""
+    if (tf, n) in m.rsi:
+        return m.rsi[tf, n]
+    when, closes = [], []
+    for d, mins, px in m.rsi_days:
+        k = mins // tf
+        end = np.flatnonzero(np.r_[k[1:] != k[:-1], True])          # last minute of each candle
+        when += [(d, min((x + 1) * tf, MINUTES)) for x in k[end].tolist()]
+        closes += px[end].tolist()
+    out, before = {}, None
+    for (d, t), v in zip(when, rsi(closes, n)):
+        if d not in out:
+            out[d] = [(0, before)]
+        out[d].append((t, v))
+        before = v
+    m.rsi[tf, n] = out
+    return out
+
+
+def frozen(bars, t: int) -> int:
+    """Minutes before t in which the option traded at one unchanged price."""
+    n = 0
+    while t - n - 1 > 0 and bars[t - n - 1][HIGH] == bars[t - n - 1][LOW] == bars[t - n - 2][CLOSE]:
+        n += 1
+    return n
+
+
+def run_trade(p: dict, bars, est, side: str, t_sig: int, readings: list) -> dict | None:
+    """Buy at the first bar at or after t_sig and walk minute by minute to the exit."""
+    sq, slip = hm(p["square_off"]), p["slippage"] * POINT
+    t0 = next((t for t in range(t_sig, sq) if bars[t][CLOSE] > 0), None)
+    if t0 is None:
+        return None
+    raw = int(bars[t0][OPEN])
+    buy = raw + slip
+    wait = p["late_wait_min"] if t_sig >= hm(p["late_from"]) else p["wait_min"]
+    need = level(buy * (1 + p["check_pct"] / 100))
+    back = None if p["fallback_pct"] is None else level(buy * (1 + p["fallback_pct"] / 100))
+    sl = None if p["sl_pct"] is None else level(buy * (1 - p["sl_pct"] / 100))
+    tp = None if p["tp_pct"] is None else level(buy * (1 + p["tp_pct"] / 100))
+    up = side == "CE"
+    arm, leave = (p["ce_arm"], p["ce_exit"]) if up else (p["pe_arm"], p["pe_exit"])
+    r = {"t_in": t0, "raw_in": raw, "buy": buy, "wait": wait, "t_chk": None, "px_chk": None, "need": need, "back": back, "sl": sl, "tp": tp,
+         "rsi_chk": None, "arm_t": None, "arm_v": None, "ext_t": None, "ext_v": None, "rsi_out": None,
+         "hi": raw, "hi_t": t0, "lo": raw, "lo_t": t0}
+
+    def done(t: int, px: int, why: str, inside: bool) -> dict:
+        if px > r["hi"]:
+            r.update(hi=px, hi_t=t)
+        if px < r["lo"]:
+            r.update(lo=px, lo_t=t)
+        r.update(t_out=t, raw_out=int(px), why=why, inside=inside, est=t in est or t0 in est, stale=frozen(bars, t))
+        return r
+
+    def read(q: int) -> float | None:
+        t, v = readings[q]
+        if v is not None:
+            if r["ext_v"] is None or (v > r["ext_v"] if up else v < r["ext_v"]):
+                r.update(ext_t=t, ext_v=v)
+            if r["arm_t"] is None and (v >= arm if up else v <= arm):
+                r.update(arm_t=t, arm_v=v)
+        r["rsi_out"] = v
+        return v
+
+    q, last = None, None
+    for t in range(t0, MINUTES):
+        o, h, l, c = (int(x) for x in bars[t])
+        if c == 0:
+            continue
+        last = t
+        if t >= sq:
+            return done(t, o, "TIME", False)
+        if t > t0:
+            if sl is not None and o <= sl:
+                return done(t, o, "SL", False)
+            if tp is not None and o >= tp:
+                return done(t, o, "TP", False)
+        if t >= t0 + wait:
+            if q is None:                                  # the check at the end of the wait
+                q = max(k for k, x in enumerate(readings) if x[0] <= t)
+                r.update(t_chk=t, px_chk=o, rsi_chk=read(q))
+                if o <= need:
+                    return done(t, o, "CHECK", False)
+            else:
+                out = False
+                while q + 1 < len(readings) and readings[q + 1][0] <= t:
+                    q += 1
+                    armed = r["arm_t"] is not None
+                    v = read(q)
+                    if armed and v is not None and (v < leave if up else v > leave):
+                        out = True
+                if back is not None and o <= back:
+                    return done(t, o, "FALLBACK", False)
+                if out:
+                    return done(t, o, "RSI", False)
+        if sl is not None and l <= sl:
+            return done(t, min(o, sl), "SL", True)
+        if q is not None and back is not None and l <= back:
+            return done(t, back, "FALLBACK", True)
+        if tp is not None and h >= tp:
+            return done(t, tp, "TP", True)
+        if h > r["hi"]:
+            r.update(hi=h, hi_t=t)
+        if l < r["lo"]:
+            r.update(lo=l, lo_t=t)
+    return done(last, int(bars[last][CLOSE]), "DATA_END", True)
+
+
+def simulate(m: Market, p: dict) -> dict:
+    """{'trades': [...], 'days': [...]} for one checked parameter set (see check_params)."""
+    tf, b0 = p["signal_tf"], hm(p["box_start"])
+    b1 = b0 + p["box_minutes"]
+    first = -(-b1 // tf) * tf                              # first candle that starts after the box is complete
+    last_entry, sq, buf = hm(p["last_entry"]), hm(p["square_off"]), p["buffer_pts"] * POINT
+    readings = rsi_readings(m, p["rsi_tf"], p["rsi_len"])
+    qty = p["lots"] * p["lot_size"]
+    trades, days = [], []
+    for i, d in enumerate(m.dates):
+        if not p["from"] <= d <= p["to"]:
+            continue
+        s, expiry = m.spot[i], m.expiry[i] == d
+        hi, lo = int(s[b0:b1, HIGH].max()), int(s[b0:b1, LOW].min())
+        size = (hi - lo) / POINT
+        day = {"d": d, "hi": hi, "lo": lo, "n": 0, "note": ""}
+        days.append(day)
+        if (p["expiry_day"] == "skip" and expiry) or (p["expiry_day"] == "only" and not expiry):
+            day["note"] = "expiry filter"
+            continue
+        if (p["box_min_pts"] is not None and size < p["box_min_pts"]) or (p["box_max_pts"] is not None and size > p["box_max_pts"]):
+            day["note"] = "box size filter"
+            continue
+        prev = traded = None
+        free, broke = 0, False
+        for t in range(first + tf, MINUTES + 1, tf):       # t = minute the candle has closed = entry minute
+            if t > last_entry or t >= sq or day["n"] >= p["max_trades"]:
+                break
+            c = int(s[t - 1, CLOSE])
+            side = "CE" if c > hi + buf else "PE" if c < lo - buf else None
+            fresh, prev = side != prev, side
+            if side is None:
+                continue
+            broke = True
+            if t < free or p["sides"] not in ("both", side):
+                continue
+            if not (fresh or p["reentry"] == "any" or (p["reentry"] == "opposite" and side != traded)):
+                continue
+            k = int(atm(c)) + (-1 if side == "CE" else 1) * p["strike_itm"] * STEP
+            opts, est = m.options(i)
+            bars = opts.get((side, k))
+            r = None if bars is None else run_trade(p, bars, est.get((side, k), ()), side, t, readings[d])
+            if r is None:
+                day["note"] = "no option price"
+                continue
+            gross = (r["raw_out"] - r["raw_in"]) * qty / POINT
+            costs = 2 * p["slippage"] * qty + p["charges"] * p["lots"]
+            day["n"] += 1
+            trades.append({"n": len(trades) + 1, "d": d, "k": day["n"], "side": side, "strike": k, "expiry": m.expiry[i],
+                           "t_sig": t, "sig_close": c, "box_hi": hi, "box_lo": lo, **r,
+                           "gross": gross, "costs": costs, "net": gross - costs})
+            traded = side
+            free = r["t_out"] + (1 if r["inside"] else 0)
+        if not day["n"] and not day["note"]:
+            day["note"] = "break not traded" if broke else "no close outside the box"
+    return {"trades": trades, "days": days}

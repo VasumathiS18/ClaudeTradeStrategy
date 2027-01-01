@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Box breakout on NIFTY</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --plane: #f9f9f9; --surface: #fff; --ink: #191919; --ink2: #666; --grid: #e7e7e7; --axis: #c2c2c2; --edge: rgba(11,11,11,.13);
+  --link: #1f6fc9; --line: #257de0; --up: #089981; --down: #f23645; --gain: #00695c; --loss: #b42324;
+  --wash: rgba(37,125,224,.16); --hold: rgba(11,11,11,.07); --note: #fff6dd;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747; --edge: rgba(255,255,255,.14);
+    --link: #6fb1f5; --line: #338ced; --gain: #4fc3ad; --loss: #ff8a84;
+    --wash: rgba(51,140,237,.26); --hold: rgba(255,255,255,.09); --note: #3a300f;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; display: grid; grid-template-columns: 336px minmax(0, 1fr); background: var(--plane); color: var(--ink); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+h1 { font-size: 22px; line-height: 1.25; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 10px; }
+p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { min-height: 34px; padding: 5px 12px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ink2); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: #1f6fc9; border-color: #1f6fc9; color: #fff; font-weight: 600; }
+button.main:hover:not(:disabled) { background: #195ca8; }
+button.text { min-height: 0; padding: 0; border: 0; background: none; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+button[aria-pressed=true] { border-color: var(--link); color: var(--link); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.quiet { color: var(--ink2); }
+.small { font-size: 12.5px; }
+.gain { color: var(--gain); }
+.loss { color: var(--loss); }
+
+aside { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--edge); }
+aside h2 { margin: 0; padding: 16px 16px 4px; }
+aside fieldset { border: 0; border-bottom: 1px solid var(--edge); margin: 0; padding: 8px 16px 12px; min-width: 0; }
+aside legend { float: left; width: 100%; padding: 6px 0 2px; font-weight: 600; }
+aside legend + * { clear: both; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 134px; gap: 2px 10px; align-items: center; margin: 7px 0; }
+.row.wide { grid-template-columns: minmax(0, 1fr); }
+.row input, .row select, .filters select { width: 100%; min-height: 32px; padding: 4px 7px; border: 1px solid var(--axis); border-radius: 6px; background: var(--plane); }
+.row.changed input, .row.changed select { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.row [aria-invalid=true], .row.changed [aria-invalid=true] { border-color: var(--loss); box-shadow: inset 0 0 0 1px var(--loss); }
+.row small { grid-column: 1 / -1; color: var(--ink2); }
+.row small.bad { color: var(--loss); }
+#run { position: sticky; bottom: 0; padding: 12px 16px; background: var(--surface); border-top: 1px solid var(--edge); display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+#say { grid-column: 1 / -1; }
+#say.bad { color: var(--loss); }
+#open { display: none; }
+
+main { padding: 20px 24px 48px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+#report { display: grid; gap: 16px; min-width: 0; }
+main > header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: start; justify-content: space-between; }
+.card { background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; padding: 16px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; padding: 0; overflow: hidden; background: var(--edge); }
+.tiles > div { background: var(--surface); padding: 12px 16px; }
+.tiles b { display: block; font-size: 22px; font-weight: 600; line-height: 1.3; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--grid); }
+th { color: var(--ink2); font-weight: 500; font-size: 12.5px; white-space: nowrap; vertical-align: bottom; }
+th button.text { color: inherit; text-decoration: none; }
+th[aria-sort] button.text { color: var(--ink); font-weight: 600; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.num button.text { text-align: right; }
+.keep { white-space: nowrap; }
+.text2 { min-width: 230px; }
+.bar { position: relative; width: 120px; height: 12px; margin-top: 4px; background: linear-gradient(var(--axis), var(--axis)) 50% 0 / 1px 100% no-repeat; }
+.bar i { position: absolute; top: 0; height: 100%; }
+.bars { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--link); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 8px; }
+.filters label { display: grid; gap: 2px; font-size: 12.5px; color: var(--ink2); }
+.filters select { color: var(--ink); min-width: 130px; }
+.filters .right { margin-left: auto; display: flex; gap: 8px; }
+#trades { max-height: 78vh; overflow: auto; }
+#trades thead th { position: sticky; top: 0; background: var(--surface); box-shadow: inset 0 -1px var(--axis); z-index: 1; }
+#trades tbody tr { cursor: pointer; }
+#trades tbody tr:hover { background: var(--plane); }
+#trades tbody tr.last { background: var(--wash); }
+.tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--note); font-size: 12px; white-space: nowrap; }
+.facts li { margin: 4px 0; }
+.facts { margin: 0; padding-left: 18px; }
+
+svg { display: block; }
+svg text { font: 12px system-ui, "Segoe UI", sans-serif; fill: var(--ink2); }
+svg .strong { fill: var(--ink); font-weight: 600; }
+svg .end { text-anchor: end; }
+svg .mid { text-anchor: middle; }
+svg .halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.gridline { stroke: var(--grid); }
+.axis { stroke: var(--axis); }
+.level { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.curve { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.up { fill: var(--up); }
+.down { fill: var(--down); }
+.dot { stroke: var(--surface); stroke-width: 2; }
+.wash { fill: var(--wash); }
+.hold { fill: var(--hold); }
+.deal { stroke: var(--ink); stroke-width: 1.5; fill: none; }
+.cross { stroke: var(--ink2); fill: none; }
+#tip { position: fixed; z-index: 5; pointer-events: none; padding: 7px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--axis); box-shadow: 0 3px 12px rgba(0,0,0,.18); font-size: 13px; }
+
+dialog { width: min(1560px, 98vw); height: 97vh; max-width: none; max-height: none; padding: 0; border: 1px solid var(--axis); border-radius: 10px; background: var(--surface); color: var(--ink); }
+dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+dialog > header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--edge); }
+dialog > header h2 { margin: 0; font-size: 17px; }
+dialog .group { display: flex; gap: 6px; }
+dialog .group:last-child { margin-left: auto; }
+#body { overflow: auto; padding: 12px 16px 20px; display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 12px 20px; align-content: start; }
+#why { grid-column: 1 / -1; font-size: 15px; }
+#why b { margin-right: 6px; }
+#chart svg { touch-action: pan-y; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 6px; color: var(--ink2); font-size: 12.5px; }
+.key i { display: inline-block; width: 14px; height: 11px; margin-right: 5px; vertical-align: -1px; }
+#facts td:first-child { color: var(--ink2); }
+#facts td, #rules td { padding: 5px 8px 5px 0; }
+#rules th { padding-left: 0; }
+#rules tr.exit td { font-weight: 600; }
+#rules tr.skip td { color: var(--ink2); }
+#side h3 { font-size: 14px; margin: 16px 0 4px; }
+#side h3:first-child { margin-top: 0; }
+
+@media (max-width: 1180px) { #body { grid-template-columns: minmax(0, 1fr); } .pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) {
+  body { display: block; }
+  aside { position: static; height: auto; display: none; border-right: 0; border-bottom: 1px solid var(--edge); }
+  aside.open { display: block; }
+  #open { display: block; }
+  main { padding: 14px 12px 40px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters label { flex: 1 1 40%; }
+  .filters .right { margin-left: 0; width: 100%; }
+  #trades thead, #trades td:nth-child(6) { display: none; }
+  #trades tbody tr { display: grid; grid-template: "n d o p" "b b s s" "w w w w" / auto auto 1fr auto; gap: 2px 10px; padding: 9px 4px; border-bottom: 1px solid var(--grid); }
+  #trades td { padding: 0; border: 0; }
+  #trades td:nth-child(1) { grid-area: n; } #trades td:nth-child(2) { grid-area: d; } #trades td:nth-child(3) { grid-area: o; }
+  #trades td:nth-child(4) { grid-area: b; } #trades td:nth-child(5) { grid-area: s; } #trades td:nth-child(7) { grid-area: w; } #trades td:nth-child(8) { grid-area: p; }
+}
+</style>
+</head>
+<body>
+<aside id="panel">
+  <h2>Parameters</h2>
+  <p class="quiet small" id="saved" style="padding: 0 16px 8px"></p>
+  <form id="form" novalidate>
+    <fieldset id="fields" style="display: contents"></fieldset>
+    <div id="run">
+      <p id="say" class="small" role="status"></p>
+      <button class="main">Run backtest</button>
+      <button type="button" id="reset">Reset to my rules</button>
+    </div>
+  </form>
+</aside>
+<main>
+  <header>
+    <div>
+      <h1 id="title">Box breakout on NIFTY</h1>
+      <p id="about" class="quiet"></p>
+      <p id="diff"></p>
+    </div>
+    <button type="button" id="open" aria-expanded="false">Parameters</button>
+  </header>
+  <div id="report" hidden>
+    <section class="card tiles" id="tiles" aria-label="Summary"></section>
+    <section class="card">
+      <div class="pair">
+        <div><h2>Running total of profit, after costs</h2><div id="total"></div></div>
+        <div><h2>Profit by month, after costs</h2><div id="months"></div></div>
+      </div>
+      <details><summary>Show as a table</summary><div id="monthTable"></div></details>
+    </section>
+    <section class="card"><h2>Why trades were closed</h2><div id="reasons"></div></section>
+    <section class="card"><h2>Where the profit came from</h2><div class="bars" id="splitBy" role="group" aria-label="Group trades by"></div><div id="split"></div></section>
+    <section class="card" id="log" hidden>
+      <h2>Runs so far</h2><div id="runs"></div>
+      <p class="quiet small" style="margin-top: 8px">A setting picked because it did best in one period often does worse in the next. Before trusting one, run it on other years too.</p>
+    </section>
+    <section class="card" id="list">
+      <h2>Trades</h2>
+      <div class="filters" id="filters"></div>
+      <p id="shown" style="margin-bottom: 6px"></p>
+      <div id="trades" tabindex="-1"></div>
+      <p id="more" style="margin-top: 10px"></p>
+    </section>
+    <section class="card"><h2>Prices and assumptions</h2><ul class="facts" id="notes"></ul></section>
+  </div>
+</main>
+<dialog id="viewer" aria-labelledby="name">
+  <header>
+    <div class="group"><button type="button" id="prev">← Previous</button><button type="button" id="next">Next →</button></div>
+    <h2 id="name"></h2>
+    <span id="net"></span>
+    <span id="place" class="quiet"></span>
+    <div class="group">
+      <button type="button" id="whole" aria-pressed="true">Whole day</button><button type="button" id="near" aria-pressed="false">Zoom to trade</button>
+      <button type="button" id="shut">Close</button>
+    </div>
+  </header>
+  <div id="body">
+    <p id="why"></p>
+    <div><div class="key" id="key"></div><div id="chart" class="scroll"></div></div>
+    <div id="side">
+      <h3>This trade</h3><div id="facts"></div>
+      <h3>Exit rules, in order</h3><div id="rules"></div>
+      <details><summary id="readName"></summary><div id="readings"></div></details>
+    </div>
+  </div>
+</dialog>
+<div id="tip" hidden></div>
+
+<script>
+"use strict";
+const BOOT = /*BOOT*/null;
+const START = "double-click start_report.cmd in the strategy_lab\\box935 folder";
+if (!BOOT) {                                               // the bare template, opened as a file
+  document.body.textContent = `To see the report, ${START}.`;
+  throw new Error("No data: this is only the template");
+}
+const SAVED = "run" in BOOT;                               // a saved copy: one run, no server behind it
+const FIELDS = BOOT.fields.flatMap(g => g.items);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/* ---------------------------------------------------------------- helpers */
+const $ = q => document.querySelector(q);
+const make = (tag, attrs, ...kids) => dress(document.createElement(tag), attrs, kids);
+const S = (tag, attrs, ...kids) => dress(document.createElementNS("http://www.w3.org/2000/svg", tag), attrs, kids);
+function dress(node, attrs, kids) {
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (typeof v === "function") node.addEventListener(k, v);
+    else if (v !== false && v != null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.flat(9).filter(x => x != null && x !== false));
+  return node;
+}
+const num = (v, d = 0) => (v < 0 ? "\u2212" : "") + Math.abs(v).toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
+const whole = v => Math.sign(v) * Math.round(Math.abs(v)) || 0;
+const rs = v => num(whole(v)).replace(/^(\u2212?)/, "$1\u2060₹");             // the joiner keeps sign and amount on one line
+const plus = v => (whole(v) > 0 ? "+\u2060" : "") + rs(v);
+const cash = v => make("span", {class: v > 0 ? "gain" : v < 0 ? "loss" : ""}, plus(v));
+const pt = v => num(v / 100, 2);                           // prices arrive in paise
+const pct = (v, base) => (v >= base ? "+" : "\u2212") + Math.abs((v - base) / base * 100).toFixed(1) + "%";
+const clock = t => String(Math.floor((t + 555) / 60)).padStart(2, "0") + ":" + String((t + 555) % 60).padStart(2, "0");
+const minute = s => +s.slice(0, 2) * 60 + +s.slice(3) - 555;
+const month = iso => MONTHS[iso.slice(5, 7) - 1];
+const dmy = iso => `${+iso.slice(8)} ${month(iso)} ${iso.slice(0, 4)}`;
+const weekday = iso => DAYS[new Date(iso + "T00:00Z").getUTCDay()];
+const nth = k => k + (["th", "st", "nd", "rd"][k % 100 > 10 && k % 100 < 14 ? 0 : k % 10] || "th");
+function compact(v, top = v) {                             // one unit per axis, set by its largest value
+  const a = Math.abs(top), [d, u] = a >= 1e7 ? [1e7, " Cr"] : a >= 1e5 ? [1e5, "L"] : a >= 1e4 ? [1e3, "K"] : [1, ""];
+  return v ? (v < 0 ? "\u2212" : "") + "₹" + (Math.abs(v) / d).toLocaleString("en-IN", {maximumFractionDigits: d > 1 ? 1 + (d >= 1e5) : 0}) + u : "0";
+}
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw * .999);
+  const out = [];
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + step * 1e-9; k++) out.push(k * step);
+  return out;
+}
+function table(cols, rows) {
+  return make("div", {class: "scroll"}, make("table", null,
+    cols.some(c => c[0]) && make("thead", null, make("tr", null, cols.map(([h, c]) => make("th", {class: c, scope: "col"}, h)))),
+    make("tbody", null, rows.map(r => make("tr", null, r.map((x, i) => make("td", {class: cols[i][1]}, x)))))));
+}
+const fill = (q, ...kids) => $(q).replaceChildren(...kids.flat(9).filter(x => x != null && x !== false));
+function stats(ts) {
+  const s = {n: ts.length, won: 0, up: 0, down: 0, gross: 0, costs: 0, net: 0, fall: 0, from: "", to: "", paid: 0, most: 0};
+  let top = 0, when = ts.length ? ts[0].d : "";
+  for (const t of ts) {
+    const paid = t.buy * t.qty / 100;
+    s.net += t.net; s.gross += t.gross; s.costs += t.costs; s.paid += paid; s.most = Math.max(s.most, paid);
+    if (t.net > 0) { s.won++; s.up += t.net; } else s.down -= t.net;
+    if (s.net > top) { top = s.net; when = t.d; }
+    if (top - s.net > s.fall) Object.assign(s, {fall: top - s.net, from: when, to: t.d});
+  }
+  return s;
+}
+const rate = s => s.n ? (s.won / s.n * 100).toFixed(1) + "%" : "";
+const factor = s => s.down ? (s.up / s.down).toFixed(2) : s.up ? "No losses" : "";
+
+/* ---------------------------------------------------------------- parameters */
+const box = f => $("#p_" + f.key);
+const plain = (f, v) => v == null || v === "" ? "" : f.type === "int" || f.type === "number" ? String(+v) : String(v);
+const differs = (f, a, b) => plain(f, a) !== plain(f, b);
+const formParams = () => Object.fromEntries(FIELDS.map(f => [f.key, box(f).value === "" ? null : box(f).value]));
+function words(f, v) {
+  if (v == null || v === "") return "off";
+  if (f.type === "choice") return f.choices.find(c => String(c[0]) === String(v))[1];
+  if (f.type === "date") return dmy(v);
+  return f.unit === "₹" ? "₹" + v : f.unit === "%" ? v + "%" : f.unit ? `${v} ${f.unit}` : String(v);
+}
+const changes = p => FIELDS.filter(f => f.type !== "date" && differs(f, p[f.key], BOOT.defaults[f.key]))
+  .map(f => `${f.label} ${words(f, p[f.key])} (was ${words(f, BOOT.defaults[f.key])})`);
+const period = p => `${dmy(p.from)} to ${dmy(p.to)}`;
+
+function drawForm() {
+  for (const g of BOOT.fields) {
+    const rows = g.items.map(f => {
+      const id = "p_" + f.key, kind = {date: "date", time: "time", choice: "select"}[f.type] || "number";
+      const input = kind === "select" ? make("select", {id, "aria-describedby": "e_" + f.key}, f.choices.map(([v, name]) => make("option", {value: v}, name)))
+        : make("input", {id, type: kind, min: f.min, max: f.max, step: f.type === "number" ? "any" : null, placeholder: f.optional ? "Off" : null,
+                         "aria-describedby": "e_" + f.key});
+      const wide = kind === "select" && f.choices.some(c => c[1].length > 16);
+      return make("div", {class: wide ? "row wide" : "row", id: "r_" + f.key},
+        make("label", {for: id}, f.label, f.unit && make("span", {class: "quiet"}, ` (${f.unit})`)), input, make("small", {id: "e_" + f.key, hidden: true}));
+    });
+    if (g.group === "Period" && !SAVED) rows.push(make("button", {type: "button", class: "text small", click: () => {
+      setForm({...formParams(), from: BOOT.first, to: BOOT.last}); } }, `Use all data: ${dmy(BOOT.first)} to ${dmy(BOOT.last)}`));
+    $("#fields").append(make("fieldset", null, make("legend", null, g.group), make("div", null, rows)));
+  }
+}
+function setForm(p) {
+  for (const f of FIELDS) box(f).value = p[f.key] ?? "";
+  mark();
+}
+function mark(bad = {}) {                                  // what differs from your rules, what is wrong, and whether a run is due
+  const now = formParams();
+  for (const f of FIELDS) {
+    const changed = f.type !== "date" && differs(f, now[f.key], BOOT.defaults[f.key]), note = $("#e_" + f.key);
+    $("#r_" + f.key).classList.toggle("changed", changed);
+    note.textContent = bad[f.key] || (changed ? `Your rule: ${words(f, BOOT.defaults[f.key])}` : "");
+    note.className = bad[f.key] ? "bad" : "";
+    note.hidden = !note.textContent;
+    box(f).setAttribute("aria-invalid", !!bad[f.key]);
+  }
+  if (!SAVED) say(Object.keys(bad).length ? "Correct the marked fields." : R && FIELDS.some(f => differs(f, now[f.key], R.params[f.key]))
+    ? "Parameters changed. Run the backtest to update the report." : "", Object.keys(bad).length);
+}
+function say(text, bad) {
+  $("#say").textContent = text;
+  $("#say").classList.toggle("bad", !!bad);
+}
+
+/* ---------------------------------------------------------------- running */
+let R = null;                                              // the run on screen
+const runs = [];
+async function ask(path, body) {
+  let r;
+  try {
+    r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  } catch {
+    throw new Error(`The local server is not running. To start it again, ${START}.`);
+  }
+  if (r.headers.get("Content-Type").startsWith("text/csv")) return r.text();
+  const out = await r.json();
+  if (!r.ok && !out.fields) throw new Error(out.error);
+  return out;
+}
+async function run() {
+  const button = $("#run .main"), broken = FIELDS.filter(f => box(f).validity.badInput);
+  const fail = bad => { mark(bad); $("#panel").classList.add("open"); box(FIELDS.find(f => bad[f.key])).focus(); };
+  if (broken.length) return fail(Object.fromEntries(broken.map(f => [f.key, `Enter a complete ${f.type === "date" || f.type === "time" ? f.type : "number"}`])));
+  button.disabled = true;
+  button.textContent = "Running…";
+  try {
+    const out = await ask("/api/run", {params: formParams()});
+    if (out.fields) return fail(out.fields);
+    BOOT.last = out.last;
+    runs.push(out);
+    draw(out);
+    $("#panel").classList.remove("open");
+  } catch (e) {
+    say(e.message, true);
+    if (!R) $("#about").textContent = e.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Run backtest";
+  }
+}
+
+/* ---------------------------------------------------------------- report */
+function draw(run) {
+  R = run;
+  R.days ??= new Map(SAVED ? Object.entries(BOOT.days) : []);
+  const p = R.params, qty = p.lots * p.lot_size, diff = changes(p);
+  for (const t of R.trades) t.qty = qty;
+  setForm(p);
+  if (!SAVED) {                                            // a reload, or the same link later, brings these parameters back
+    const own = FIELDS.filter(f => differs(f, p[f.key], BOOT.defaults[f.key])).map(f => [f.key, p[f.key] ?? ""]);
+    history.replaceState(null, "", own.length ? "#" + new URLSearchParams(own) : location.pathname);
+  }
+  document.title = $("#title").textContent = `${p.box_start} box breakout on NIFTY`;
+  const cut = p.from < BOOT.first || p.to > BOOT.last ? ` (prices exist from ${dmy(BOOT.first)} to ${dmy(BOOT.last)})` : "";
+  $("#about").textContent = `${period(p)}${cut}, weekly options, ${words(FIELDS.find(f => f.key === "strike_itm"), p.strike_itm)}, ${qty} qty a trade`;
+  $("#diff").textContent = diff.length ? `Changed from your rules: ${diff.join("; ")}.` : "These are your original rules.";
+  $("#report").hidden = false;
+  tiles();
+  sumUp();
+  reasonTable();
+  splitTable();
+  runLog();
+  filters();
+  notes();
+}
+function tiles() {
+  const s = stats(R.trades), p = R.params, active = new Set(R.trades.map(t => t.d)).size;
+  const tile = (name, value, sub, tone) => make("div", null, make("span", {class: "quiet"}, name), make("b", {class: tone}, value), make("span", {class: "quiet small"}, sub));
+  const tone = s.net > 0 ? "gain" : s.net < 0 ? "loss" : null;
+  fill("#tiles",
+    tile("Profit after costs", plus(s.net), `Before costs ${plus(s.gross)}`, tone),
+    tile("Trades", num(s.n), `On ${num(active)} of ${num(R.sessions.length)} trading days`),
+    tile("Trades won", rate(s) || "None", `${num(s.won)} of ${num(s.n)}`),
+    tile("Profit factor", factor(s) || "None", "₹ won for every ₹1 lost"),
+    tile("Average trade", s.n ? plus(s.net / s.n) : "None", s.n ? `Won ${plus(s.won ? s.up / s.won : 0)}, lost ${rs(s.n > s.won ? -s.down / (s.n - s.won) : 0)}` : ""),
+    tile("Max drawdown", rs(-s.fall), s.fall ? `${dmy(s.from)} to ${dmy(s.to)}` : ""),
+    tile("Costs", rs(s.costs), s.n ? `${rs(s.costs / s.n)} a trade: slippage ${rs(s.costs / s.n - p.charges * p.lots)}, charges ${rs(p.charges * p.lots)}` : ""),
+    tile("Average premium paid", s.n ? rs(s.paid / s.n) : "None", s.n ? `Highest ${rs(s.most)}` : ""));
+}
+
+function sumUp() {                                         // running total and months, over the whole period
+  const by = new Map(R.sessions.map(d => [d, 0])), months = new Map();
+  for (const t of R.trades) by.set(t.d, by.get(t.d) + t.net);
+  let total = 0;
+  const line = [...by].map(([d, net]) => ({d, net, total: total += net}));
+  for (const x of line) {
+    const k = x.d.slice(0, 7), m = months.get(k) || months.set(k, {k, net: 0, trades: []}).get(k);
+    m.net += x.net;
+    m.total = x.total;
+  }
+  for (const t of R.trades) months.get(t.d.slice(0, 7)).trades.push(t);
+  const ms = [...months.values()], name = m => `${month(m.k)} ${m.k.slice(0, 4)}`;
+  fill("#monthTable", table([["Month"], ["Trades", "num"], ["Won", "num"], ["Profit after costs", "num"], ["Running total", "num"]],
+    ms.map(m => [name(m), num(m.trades.length), rate(stats(m.trades)), cash(m.net), cash(m.total)])));
+  onWidth("#total", w => totalChart(w, line));
+  onWidth("#months", w => monthChart(w, ms, name));
+}
+const widths = new ResizeObserver(all => all.forEach(x => { if (x.target.wide !== x.contentRect.width) { x.target.wide = x.contentRect.width; x.target.paint(); } }));
+function onWidth(q, chart) {                               // draw now, and again when the space changes
+  const host = $(q);
+  host.paint = () => host.clientWidth && host.replaceChildren(chart(host.clientWidth));
+  host.wide = host.clientWidth;
+  widths.observe(host);
+  host.paint();
+}
+function tip(e, head, ...lines) {
+  const t = $("#tip");
+  t.replaceChildren(make("b", null, head), ...lines.map(x => make("div", null, x)));
+  t.hidden = false;
+  t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + "px";
+  t.style.top = Math.max(8, e.clientY - t.offsetHeight - 12) + "px";
+}
+const untip = () => { $("#tip").hidden = true; };
+function frame(w, h, lo, hi, L, R) {                       // money axis with its gridlines
+  const T = 14, B = 24, pad = (hi - lo) * .06 || 1, Y = v => T + (hi + pad - v) / (hi - lo + 2 * pad) * (h - T - B), marks = ticks(lo, hi, 5);
+  const top = Math.max(...marks.map(Math.abs));
+  return [S("svg", {width: w, height: h, role: "img"}, marks.map(v => [
+    S("line", {x1: L, x2: w - R, y1: Y(v), y2: Y(v), class: v ? "gridline" : "axis"}), S("text", {x: L - 8, y: Y(v) + 4, class: "end"}, compact(v, top))])), Y];
+}
+function totalChart(w, line) {
+  const h = 250, L = 58, E = 66, n = line.length, last = line[n - 1];
+  const [svg, Y] = frame(w, h, Math.min(0, ...line.map(x => x.total)), Math.max(0, ...line.map(x => x.total)), L, E);
+  svg.setAttribute("aria-label", `Running total of profit, ending at ${last ? rs(last.total) : "nothing"}. The table below has the figures by month.`);
+  if (!n) return svg;
+  const X = i => L + (n > 1 ? i / (n - 1) : .5) * (w - L - E);
+  for (const [i, name] of timeTicks(line.map(x => x.d), w - L - E)) svg.append(S("text", {x: X(i), y: h - 6, class: "mid"}, name));
+  const cross = S("line", {y1: 14, y2: h - 24, class: "cross", visibility: "hidden"}), dot = S("circle", {r: 5, class: "dot", fill: "var(--line)"});
+  const put = i => { dot.setAttribute("cx", X(i)); dot.setAttribute("cy", Y(line[i].total)); cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); };
+  put(n - 1);
+  svg.append(cross, S("path", {class: "curve", d: "M" + line.map((x, i) => `${X(i).toFixed(1)} ${Y(x.total).toFixed(1)}`).join("L")}), dot,
+    S("text", {x: w - E + 9, y: Y(last.total) + 4, class: "strong"}, compact(last.total, Math.abs(last.total) >= 1e4 ? last.total : 1)));
+  svg.addEventListener("pointermove", e => {
+    const i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - svg.getBoundingClientRect().left - L) / (w - L - E) * (n - 1))));
+    put(i);
+    cross.setAttribute("visibility", "visible");
+    tip(e, `${weekday(line[i].d)} ${dmy(line[i].d)}`, `Running total ${rs(line[i].total)}`, `This day ${plus(line[i].net)}`);
+  });
+  svg.addEventListener("pointerleave", () => { untip(); cross.setAttribute("visibility", "hidden"); put(n - 1); });
+  return svg;
+}
+function timeTicks(days, width) {
+  const firsts = days.flatMap((d, i) => !i || d.slice(0, 7) !== days[i - 1].slice(0, 7) ? [i] : []);
+  if (firsts.length < 4) {
+    const step = Math.ceil(days.length / (width / 64));
+    return days.flatMap((d, i) => i % step ? [] : [[i, `${+d.slice(8)} ${month(d)}`]]);
+  }
+  const every = [1, 2, 3, 6, 12].find(k => firsts.length / k * 40 <= width) || 12;
+  return firsts.filter(i => (days[i].slice(5, 7) - 1) % every === 0).map(i => [i, days[i].slice(5, 7) === "01" ? days[i].slice(0, 4) : month(days[i])]);
+}
+function monthChart(w, ms, name) {
+  const h = 250, L = 58, E = 8, slot = (w - L - E) / (ms.length || 1), bw = Math.max(1, Math.min(24, slot - 2)), top = Math.max(...ms.map(m => Math.abs(m.net)));
+  const [svg, Y] = frame(w, h, Math.min(0, ...ms.map(m => m.net)), Math.max(0, ...ms.map(m => m.net)), L, E);
+  svg.setAttribute("aria-label", "Profit by month. The table below has the figures.");
+  ms.forEach((m, i) => {
+    const mid = L + (i + .5) * slot, x = mid - bw / 2, y0 = Y(0), y1 = Y(m.net), r = Math.min(4, bw / 2, Math.abs(y1 - y0)), s = m.net < 0 ? -1 : 1;
+    svg.append(S("path", {class: m.net < 0 ? "down" : "up", d: `M${x} ${y0}V${y1 + s * r}q0 ${-s * r} ${r} ${-s * r}H${x + bw - r}q${r} 0 ${r} ${s * r}V${y0}Z`}));
+    if (slot >= 46 && m.trades.length) svg.append(S("text", {x: mid, y: y1 + (s > 0 ? -5 : 14), class: "mid"}, compact(m.net, top)));
+    const jan = m.k.slice(5) === "01";
+    if (slot >= 26 || jan) svg.append(S("text", {x: mid, y: h - 6, class: "mid"}, jan ? m.k.slice(0, 4) : month(m.k)));
+    svg.append(S("rect", {x: L + i * slot, y: 0, width: slot, height: h, fill: "transparent", pointerleave: untip,
+      pointermove: e => tip(e, name(m), `Profit ${plus(m.net)}`, `${m.trades.length} trades, ${rate(stats(m.trades)) || "0%"} won`)}));
+  });
+  return svg;
+}
+
+function groupTable(head, groups) {                        // groups: [name, trades, condition]
+  const rows = groups.map(([name, ts, rule]) => [name, stats(ts), rule]), most = Math.max(1, ...rows.map(r => Math.abs(r[1].net))), ruled = rows.some(r => r[2]);
+  const cols = [[head], ruled && ["Condition", "text2"], ["Trades", "num"], ["Won", "num"], ["Profit after costs", "num"], ["Average trade", "num"], [""]].filter(Boolean);
+  return table(cols, rows.map(([name, s, rule]) => {
+    const len = Math.abs(s.net) / most * 50;
+    return [name, ruled && rule, num(s.n), rate(s), cash(s.net), cash(s.net / s.n),
+      make("div", {class: "bar", "aria-hidden": "true"}, make("i", {class: s.net < 0 ? "down" : "up",
+        style: `width:${len}%;left:${s.net < 0 ? 50 - len : 50}%;background:var(--${s.net < 0 ? "down" : "up"})`}))].filter(x => x !== false);
+  }));
+}
+function grouped(key, order) {
+  const g = new Map();
+  for (const t of R.trades) (g.get(key(t)) || g.set(key(t), []).get(key(t))).push(t);
+  return [...g].sort((a, b) => order ? order.indexOf(a[0]) - order.indexOf(b[0]) : a[0] < b[0] ? -1 : 1);
+}
+function reasonTable() {
+  const link = k => make("button", {type: "button", class: "text", title: "Show these trades", click: () => {
+    for (const s of document.querySelectorAll("#filters select")) s.value = s.id === "f_why" ? k : "";
+    listTrades();
+    $("#list").scrollIntoView({behavior: "smooth"});
+  }}, R.reasons[k]);
+  fill("#reasons", R.trades.length ? groupTable("Reason", grouped(t => t.why, Object.keys(R.reasons)).map(([k, ts]) => [link(k), ts, R.rules[k]])) : "No trades in this period.");
+}
+const SPLITS = {
+  "CE or PE": () => grouped(t => t.side),
+  "Trade of the day": () => grouped(t => t.k, [...Array(21).keys()]).map(([k, ts]) => [nth(k), ts]),
+  "Weekday": () => grouped(t => weekday(t.d), DAYS),
+  "Expiry day": () => grouped(t => t.d === t.expiry ? "Expiry day" : "Other days"),
+  "Buy time": () => grouped(t => clock(t.t_in).slice(0, 2)).map(([h, ts]) => [`${h}:00 to ${h}:59`, ts]),
+};
+let splitBy = "CE or PE";
+function splitTable() {
+  fill("#splitBy", Object.keys(SPLITS).map(k => make("button", {type: "button", "aria-pressed": String(k === splitBy), click: () => { splitBy = k; splitTable(); }}, k)));
+  fill("#split", R.trades.length ? groupTable(splitBy, SPLITS[splitBy]()) : "No trades in this period.");
+}
+function runLog() {
+  $("#log").hidden = runs.length < 2;
+  fill("#runs", table([["Run", "num"], ["Changed from your rules"], ["Period", "keep"], ["Profit after costs", "num"], ["Trades", "num"], ["Won", "num"], ["Profit factor", "num"], ["Max drawdown", "num"], [""]],
+    runs.map((r, i) => {
+      const s = stats(r.trades);
+      return [String(i + 1), changes(r.params).join("; ") || "Nothing", period(r.params), cash(s.net), num(s.n), rate(s), factor(s), rs(-s.fall),
+        r === R ? make("span", {class: "quiet keep"}, "On screen") : make("button", {type: "button", class: "text keep", click: () => draw(r)}, "Show")];
+    }).reverse()));
+}
+function notes() {
+  const p = R.params, quiet = Object.entries(R.quiet), idle = quiet.reduce((a, x) => a + x[1], 0);
+  const line = (...x) => make("li", null, ...x);
+  fill("#notes",
+    line(`Prices come from ${BOOT.folder}: NIFTY_1min.parquet, NIFTY_daily.parquet and options_merged\\NIFTY_<year>.parquet. They cover ${dmy(BOOT.first)} to ${dmy(BOOT.last)}.`),
+    line(R.left_out.length ? `Left out of this period: ${R.left_out.map(([d, why]) => `${dmy(d)} (${why})`).join(", ")}.` : "No trading day in this period was left out."),
+    idle > 0 && line(`${num(idle)} trading ${idle === 1 ? "day" : "days"} had no trade: ${quiet.map(([why, n]) => `${why} (${num(n)})`).join(", ")}.`),
+    line(`Buys at the open of the minute after the breakout candle closes. Slippage of ${p.slippage} points is taken on the buy and on the sell, and the exit percentages are measured from the buy price including slippage.`),
+    p.from < "2026-01-01" && line(`Every trade is ${p.lots * p.lot_size} qty, also in years when NIFTY's lot size was different.`),
+    line("If several exit levels are touched within one minute, the worst one for you is used."),
+    line("RSI runs on continuously from earlier days, as on charting platforms."),
+    p.to >= "2026-08-03" && p.from <= "2026-12-04" && line("From 3 Aug to 4 Dec 2026 NIFTY stands still from 15:15 on the charts. That is NSE's closing auction, not a gap in the prices. Closing trades later than 15:15 would have no live index price behind it."),
+    R.trades.some(t => t.est) && line("Trades marked \u201cestimated price\u201d: NIFTY moved so far that the strike is missing from the data. Its price there is worked out from NIFTY plus the last known time value."),
+    R.trades.some(t => t.stale >= 5) && line("Trades marked \u201cold price\u201d: the option had not changed price for 5 minutes or more before the sell."));
+}
+
+/* ---------------------------------------------------------------- trade list */
+let list = [], sort = ["n", 1], all = false, seen = null;
+const SORTS = {n: t => t.n, held: t => t.t_out - t.t_in, why: t => R.reasons[t.why], net: t => t.net};
+function filters() {
+  const pick = (id, name, options) => make("label", null, name, make("select", {id, change: () => { all = false; listTrades(); }},
+    make("option", {value: ""}, "All"), options.map(([v, text]) => make("option", {value: v}, text))));
+  const old = Object.fromEntries([...document.querySelectorAll("#filters select")].map(s => [s.id, s.value]));
+  const months = [...new Set(R.trades.map(t => t.d.slice(0, 7)))];
+  fill("#filters",
+    pick("f_month", "Month", months.map(k => [k, `${month(k)} ${k.slice(0, 4)}`])), pick("f_side", "Option", [["CE", "CE"], ["PE", "PE"]]),
+    pick("f_why", "Why closed", Object.entries(R.reasons).filter(([k]) => R.trades.some(t => t.why === k))), pick("f_net", "Result", [["won", "Won"], ["lost", "Lost"]]),
+    make("div", {class: "right"}, make("button", {type: "button", id: "review", class: "main", click: () => show(0)}, "Go through them one by one"),
+      make("button", {type: "button", id: "csv", click: saveCsv}, "Download CSV")));
+  for (const s of document.querySelectorAll("#filters select")) if ([...s.options].some(o => o.value === old[s.id])) s.value = old[s.id];
+  all = false;
+  listTrades();
+}
+function listTrades() {
+  const f = k => $("#f_" + k).value, key = SORTS[sort[0]];
+  list = R.trades.filter(t => t.d.startsWith(f("month")) && (!f("side") || t.side === f("side")) && (!f("why") || t.why === f("why")) && (!f("net") || (t.net > 0) === (f("net") === "won")));
+  list.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * sort[1] || a.n - b.n);
+  const s = stats([...list].sort((a, b) => a.n - b.n));
+  fill("#shown", `${num(s.n)} of ${num(R.trades.length)} trades`, s.n ? `, ${rate(s)} won, profit after costs ` : "", s.n ? cash(s.net) : "");
+  $("#review").disabled = $("#csv").disabled = !list.length;
+  const by = (name, k) => make("button", {type: "button", class: "text", click: () => { sort = [k, sort[0] === k ? -sort[1] : 1]; listTrades(); }}, name, sort[0] === k ? (sort[1] > 0 ? " ↑" : " ↓") : "");
+  const head = [["Trade", "n", "num"], ["Date", "n"], ["Option"], ["Bought"], ["Sold"], ["Held", "held", "num"], ["Why it was closed", "why"], ["Profit after costs", "net", "num"]];
+  const rows = (all ? list : list.slice(0, 300)).map((t, i) => make("tr", {id: "t" + t.n, class: t.n === seen ? "last" : null, click: () => show(i)},
+    make("td", {class: "num"}, make("button", {type: "button", class: "text", "aria-label": `Open trade ${t.n}`}, t.n)),
+    make("td", {class: "keep"}, `${weekday(t.d)} ${dmy(t.d)}`),
+    make("td", {class: "keep"}, `${t.strike} ${t.side}`),
+    make("td", {class: "keep"}, `${clock(t.t_in)} at ${pt(t.raw_in)}`),
+    make("td", {class: "keep"}, `${clock(t.t_out)} at ${pt(t.raw_out)}`),
+    make("td", {class: "num"}, `${t.t_out - t.t_in} min`),
+    make("td", null, make("b", null, R.reasons[t.why]), " ", flags(t), make("div", {class: "quiet small"}, t.cond)),
+    make("td", {class: "num"}, cash(t.net))));
+  fill("#trades", make("table", null, make("thead", null, make("tr", null, head.map(([name, k, c]) =>
+    make("th", {scope: "col", class: c, "aria-sort": k && k === sort[0] && name !== "Trade" ? (sort[1] > 0 ? "ascending" : "descending") : null}, k && name !== "Trade" ? by(name, k) : name)))), make("tbody", null, rows)));
+  fill("#more", rows.length < list.length && make("button", {type: "button", click: () => { all = true; listTrades(); }}, `Show all ${num(list.length)} trades`));
+}
+const flags = t => [t.est && make("span", {class: "tag"}, "Estimated price"), " ", t.stale >= 5 && make("span", {class: "tag"}, `Old price: unchanged for ${t.stale} min`)];
+async function saveCsv() {
+  try {
+    const text = SAVED ? BOOT.csv : await ask("/api/csv", {params: R.params});
+    const a = make("a", {href: URL.createObjectURL(new Blob(["\ufeff" + text], {type: "text/csv"})), download: `box_${R.params.from}_to_${R.params.to}_trades.csv`});
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    say(e.message, true);
+  }
+}
+
+/* ---------------------------------------------------------------- one trade against the charts */
+const viewer = $("#viewer");
+let at = 0, near = false;
+async function dayData(d) {
+  const days = R.days;
+  if (!days.has(d)) days.set(d, await ask("/api/day", {params: R.params, d}));
+  return days.get(d);
+}
+async function show(i) {
+  at = Math.max(0, Math.min(list.length - 1, i));
+  const t = list[at], p = R.params, up = t.side === "CE", edge = up ? t.box_hi : t.box_lo, b0 = minute(p.box_start);
+  $("#name").textContent = `Trade ${t.n}: ${t.strike} ${t.side}, ${weekday(t.d)} ${dmy(t.d)}`;
+  fill("#net", cash(t.net));
+  $("#net").firstChild.style.cssText = "font-size:17px;font-weight:600";
+  $("#place").textContent = `${num(at + 1)} of ${num(list.length)}${list.length < R.trades.length ? " in your filter" : ""}`;
+  $("#prev").disabled = at === 0;
+  $("#next").disabled = at === list.length - 1;
+  fill("#why", make("b", null, R.reasons[t.why] + "."), t.cond, " ", flags(t));
+  fill("#facts", table([[""], [""]], [
+    [`Box ${p.box_start} to ${clock(b0 + p.box_minutes)}`, `High ${pt(t.box_hi)}, low ${pt(t.box_lo)} (${num((t.box_hi - t.box_lo) / 100, 2)} pts)`],
+    [`Breakout candle`, `${clock(t.t_sig - p.signal_tf)} to ${clock(t.t_sig)}, closed at ${pt(t.sig_close)}, ${pt(Math.abs(t.sig_close - edge))} ${up ? "above" : "below"} the box`],
+    ["Bought", `${clock(t.t_in)} at ${pt(t.raw_in)} (${pt(t.buy)} with slippage)`],
+    ["Sold", `${clock(t.t_out)} at ${pt(t.raw_out)}, after ${t.t_out - t.t_in} min`],
+    ["Highest", `${pt(t.hi)} at ${clock(t.hi_t)} (${pct(t.hi, t.buy)})`],
+    ["Lowest", `${pt(t.lo)} at ${clock(t.lo_t)} (${pct(t.lo, t.buy)})`],
+    ["Contract", `${t.strike} ${t.side}, expiry ${weekday(t.expiry)} ${dmy(t.expiry)}`],
+    ["Profit", `${plus(t.gross)} before costs, ${rs(t.costs)} costs, ${plus(t.net)} after costs`],
+    ["Trade of the day", nth(t.k)]]));
+  seen = t.n;
+  if (!viewer.open) viewer.showModal();
+  try {
+    if (!R.days.has(t.d)) fill("#chart", make("p", {class: "quiet"}, "Loading charts…"));
+    const day = await dayData(t.d);
+    if (list[at] !== t) return;
+    const own = day.trades[t.k], state = {exit: "Closed the trade", ok: "Passed", no: "Not met", skip: ""};
+    fill("#rules", table([["Rule"], ["What happened"], [""]], own.steps.map(([rule, what, s]) => [rule, what, state[s]])));
+    document.querySelectorAll("#rules tbody tr").forEach((tr, j) => tr.classList.add(own.steps[j][2]));
+    $("#readName").textContent = `All ${p.rsi_tf}-min RSI readings of the day`;
+    fill("#readings", table([["Time"], ["RSI", "num"], ["NIFTY", "num"], [`${t.strike} ${t.side}`, "num"], ["Against buy price", "num"]],
+      own.table.map(([m, v, spot, opt]) => [clock(m), v.toFixed(1), pt(spot), opt ? pt(opt) : "", opt && m >= t.t_in && m <= t.t_out ? pct(opt, t.buy) : ""])));
+    onWidth("#chart", w => dayChart(w, t, day));
+    $("#chart").scrollLeft = $("#chart svg").buyAt - 100;  // on a phone the day is wider than the screen
+  } catch (e) {
+    if (list[at] === t) fill("#chart", make("p", {class: "loss"}, e.message));
+  }
+  if (!SAVED && list[at + 1]) dayData(list[at + 1].d).catch(() => {});      // so that Next opens at once
+}
+function dayChart(width, t, day) {
+  const p = R.params, tf = day.tf, own = day.trades[t.k], up = t.side === "CE", W = Math.max(width, 640), L = 62, E = 128, P = W - L - E;
+  const k = Math.max(.74, Math.min(1.3, ($("#body").clientHeight - 244) / 560));           // use the height there is
+  const snap = (m, f) => Math.max(0, Math.min(375, f(m / tf) * tf)), b0 = minute(p.box_start), b1 = b0 + p.box_minutes;
+  const [x0, x1] = near ? [snap(t.t_in - 18, Math.floor), snap(t.t_out + 18, Math.ceil)] : [0, 375];
+  const X = m => (m - x0) / (x1 - x0) * P, inside = b => b[0] >= x0 && b[0] < x1, spot = day.spot.filter(inside), bars = own.bars.filter(inside);
+  const top = [40, 40 + 270 * k + 48, 40 + 370 * k + 80], high = [270 * k, 100 * k, 190 * k], bottom = top[2] + high[2], root = S("svg", {width: W, height: bottom + 24, role: "img",
+    "aria-label": `NIFTY, RSI and ${t.strike} ${t.side} on ${dmy(t.d)}. ${t.cond}`});
+  const stop = t.t_in + Math.min(t.wait, t.t_out - t.t_in), step = [5, 10, 15, 30, 60].find(s => X(x0 + s) >= 56) || 60, times = [];
+  for (let m = Math.ceil((x0 + 555) / step) * step - 555; m <= x1; m += step) times.push(m);
+  root.append(...times.map(m => S("text", {x: L + X(m), y: bottom + 18, class: "mid"}, clock(m))));
+
+  function panel(i, name, lo, hi, count, form, levels) {   // levels: [value, name, first minute, last minute]
+    const Y = v => (hi - v) / (hi - lo) * high[i], g = S("svg", {x: L, y: top[i], width: P, height: high[i]});
+    for (const v of ticks(lo, hi, count)) root.append(S("line", {x1: L, x2: L + P, y1: top[i] + Y(v), y2: top[i] + Y(v), class: "gridline"}), S("text", {x: L - 8, y: top[i] + Y(v) + 4, class: "end"}, form(v)));
+    g.append(...times.map(m => S("line", {x1: X(m), x2: X(m), y1: 0, y2: high[i], class: "gridline"})),
+      S("rect", {x: X(t.t_in), width: Math.max(0, X(stop) - X(t.t_in)), y: 0, height: high[i], class: "hold"}),
+      ...levels.filter(l => l[0] >= lo && l[0] <= hi).map(([v, , a, b]) => S("line", {x1: X(a), x2: X(b), y1: Y(v), y2: Y(v), class: "level"})));
+    let low = -99;
+    for (const [v, text] of levels.filter(l => l[0] >= lo && l[0] <= hi).sort((a, b) => b[0] - a[0])) {
+      low = Math.max(Y(v) + 4, low + 14);                  // names of the levels, pushed apart where they would overlap
+      root.append(S("text", {x: L + P + 8, y: top[i] + low}, text));
+    }
+    const read = S("tspan", {dx: 12});
+    root.append(g, S("text", {x: L, y: top[i] - (i ? 9 : 26)}, S("tspan", {class: "strong"}, name), read));
+    return [g, Y, read];
+  }
+  const range = (rows, more, pad = .05) => {
+    const lo = Math.min(...rows.map(b => b[3]), ...more), hi = Math.max(...rows.map(b => b[2]), ...more), d = (hi - lo || 100) * pad;
+    return [lo - d, hi + d];
+  };
+  function candles(g, Y, rows) {
+    const slot = X(x0 + tf), w = Math.max(1, slot - (slot > 5 ? 2 : .6));
+    for (const rise of [true, false]) {
+      let d = "";
+      for (const [s, o, h, l, c] of rows) if (c >= o === rise) {
+        const mid = X(s + tf / 2), a = Y(Math.max(o, c)), b = Math.max(a + 1, Y(Math.min(o, c)));
+        d += `M${(mid - .5).toFixed(1)} ${Y(h).toFixed(1)}h1V${Y(l).toFixed(1)}h-1ZM${(mid - w / 2).toFixed(1)} ${a.toFixed(1)}h${w.toFixed(1)}V${b.toFixed(1)}h${(-w).toFixed(1)}Z`;
+      }
+      g.append(S("path", {d, class: rise ? "up" : "down"}));
+    }
+  }
+
+  const [g1, Y1, read1] = panel(0, `NIFTY ${tf}-min`, ...range(spot, [up ? t.box_hi : t.box_lo]), 5, v => num(v / 100),
+    [[t.box_hi, `Box high ${pt(t.box_hi)}`, b0, 375], [t.box_lo, `Box low ${pt(t.box_lo)}`, b0, 375]]);
+  g1.prepend(S("rect", {x: X(b0), width: X(b1) - X(b0), y: Y1(t.box_hi), height: Y1(t.box_lo) - Y1(t.box_hi), class: "wash"}),
+    S("rect", {x: X(t.t_sig - tf), width: X(t.t_sig) - X(t.t_sig - tf), y: 0, height: high[0], class: "wash"}));
+  candles(g1, Y1, spot);
+  for (const x of R.trades.filter(x => x.d === t.d)) {     // the day's trades in a strip under the candles
+    const a = Math.max(x0, x.t_in), b = Math.min(x1, x.t_out), y = top[0] + high[0] + 5, w = X(b) - X(a);
+    if (b <= a) continue;
+    root.append(S("rect", {x: L + X(a), width: Math.max(1, w - 1), y, height: 16, rx: 3, fill: x === t ? "var(--ink2)" : "var(--grid)"}));
+    if (w > 46) root.append(S("text", {x: L + X(a) + 5, y: y + 12, style: x === t ? "fill:var(--surface);font-weight:600" : null}, w > 84 ? `Trade ${x.n} ${x.side}` : `${x.n} ${x.side}`));
+  }
+
+  const [arm, leave] = up ? [p.ce_arm, p.ce_exit] : [p.pe_arm, p.pe_exit], rsi = day.rsi.map(r => r[1]);
+  const [g2, Y2, read2] = panel(1, `RSI ${p.rsi_len}, ${p.rsi_tf}-min`, Math.max(0, Math.min(arm, leave, ...rsi) - 6), Math.min(100, Math.max(arm, leave, ...rsi) + 6), 3, v => num(v),
+    arm === leave ? [[arm, `RSI ${arm}`, 0, 375]] : [[arm, `${up ? "Reach" : "Drop to"} ${arm}`, 0, 375], [leave, `Exit ${up ? "below" : "above"} ${leave}`, 0, 375]]);
+  g2.append(S("path", {class: "curve", d: "M" + day.rsi.map(([m, v]) => `${X(m).toFixed(1)} ${Y2(v).toFixed(1)}`).join("L")}));
+  for (const [m, v] of own.dots) g2.append(S("circle", {cx: X(m), cy: Y2(v), r: 5, class: "dot", fill: "var(--line)"}),
+    S("text", {x: X(m), y: Y2(v) + (Y2(v) < 20 ? 18 : -9), class: "mid strong halo"}, v.toFixed(1)));
+
+  const way = v => (v > 0 ? "+" : v < 0 ? "\u2212" : "") + Math.abs(v) + "%";
+  const levels = [[t.buy, `Buy price ${pt(t.buy)}`, t.t_in, 375], [t.need, `${way(p.check_pct)} ${pt(t.need)}`, t.t_in, 375]];
+  if (t.back != null && t.back !== t.need) levels.push([t.back, `${way(p.fallback_pct)} ${pt(t.back)}`, t.t_in, 375]);
+  if (t.sl != null) levels.push([t.sl, `Stop ${pt(t.sl)}`, t.t_in, 375]);
+  if (t.tp != null) levels.push([t.tp, `Target ${pt(t.tp)}`, t.t_in, 375]);
+  const [g3, Y3, read3] = panel(2, `${t.strike} ${t.side} ${tf}-min`, ...range(bars, [t.buy, t.need, t.raw_in, t.raw_out], .08), 4, v => num(v / 100, 0), levels);
+  candles(g3, Y3, bars);
+  for (const [m, v, c] of [[t.t_in, t.raw_in, "end"], [t.t_out, t.raw_out, ""]]) g3.append(S("circle", {cx: X(m), cy: Y3(v), r: 5, class: "dot", fill: "var(--ink)"}),
+    S("text", {x: X(m) + (c ? -9 : 9), y: Y3(v) + 4, class: "strong halo " + c}, pt(v)));
+
+  const down = (m, up = 0) => top.map((y, i) => `M${L + X(m)} ${y - (i ? 0 : up)}V${y + high[i]}`).join("");   // one upright line, broken at the panel titles
+  for (const [m, name, c] of [[t.t_in, "Buy", "end"], [t.t_out, "Sell", ""]]) root.append(S("path", {d: down(m, 14), class: "deal"}),
+    S("text", {x: L + X(m) + (c ? -6 : 6), y: top[0] - 5, class: "strong " + c}, `${name} ${clock(m)}`));
+
+  const cross = S("path", {class: "cross", visibility: "hidden"});
+  root.append(cross);
+  const ohlc = b => b ? [clock(b[0]), `O ${pt(b[1])}`, `H ${pt(b[2])}`, `L ${pt(b[3])}`, `C ${pt(b[4])}`].join("\u2003") : "";
+  root.addEventListener("pointermove", e => {
+    const m = x0 + (e.clientX - root.getBoundingClientRect().left - L) / P * (x1 - x0), s = Math.floor(m / tf) * tf;
+    if (m < x0 || m >= x1) return;
+    const r = day.rsi.filter(r => r[0] <= s + tf).pop(), b = bars.find(b => b[0] === s);
+    cross.setAttribute("d", down(s + tf / 2));
+    cross.setAttribute("visibility", "visible");
+    read1.textContent = ohlc(spot.find(b => b[0] === s));
+    read2.textContent = r ? `${r[0] ? clock(r[0]) : "Previous day"}\u2003${r[1].toFixed(1)}` : "";
+    read3.textContent = ohlc(b) + (b && s >= t.t_in && s <= t.t_out ? `\u2003${pct(b[4], t.buy)} on the buy price` : "");
+  });
+  root.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); read1.textContent = read2.textContent = read3.textContent = ""; });
+  const swatch = (style, text) => make("span", null, make("i", {style}), text);
+  fill("#key", swatch("background:var(--wash)", `Box, and the ${tf}-min candle that closed outside it`), swatch("background:var(--hold)", `First ${t.wait} min: no exits`),
+    swatch("background:var(--ink2);border-radius:3px", "This trade (the day's other trades are fainter)"), make("span", null, "Point at a candle to read its prices"));
+  root.buyAt = L + X(t.t_in);
+  return root;
+}
+function zoom(on) {
+  near = on;
+  $("#near").setAttribute("aria-pressed", String(on));
+  $("#whole").setAttribute("aria-pressed", String(!on));
+  $("#chart").paint?.();
+}
+
+/* ---------------------------------------------------------------- start */
+drawForm();
+$("#form").addEventListener("input", () => mark());
+$("#form").addEventListener("submit", e => { e.preventDefault(); run(); });
+$("#reset").addEventListener("click", () => { setForm({...BOOT.defaults, from: box(FIELDS[0]).value, to: box(FIELDS[1]).value}); run(); });
+$("#open").addEventListener("click", e => e.target.setAttribute("aria-expanded", String($("#panel").classList.toggle("open"))));
+$("#prev").addEventListener("click", () => show(at - 1));
+$("#next").addEventListener("click", () => show(at + 1));
+$("#whole").addEventListener("click", () => zoom(false));
+$("#near").addEventListener("click", () => zoom(true));
+$("#shut").addEventListener("click", () => viewer.close());
+document.addEventListener("keydown", e => {
+  if (viewer.open && e.key === "ArrowLeft" && at > 0) show(at - 1);
+  if (viewer.open && e.key === "ArrowRight" && at < list.length - 1) show(at + 1);
+});
+viewer.addEventListener("close", () => {
+  if (at >= 300) all = true;
+  listTrades();
+  $("#t" + seen)?.scrollIntoView({block: "center"});
+  $("#t" + seen + " button")?.focus({preventScroll: true});
+});
+if (SAVED) {
+  $("#saved").textContent = `This is a saved copy, so the parameters are fixed. To change them, ${START} and use the page that opens.`;
+  $("#fields").disabled = true;
+  $("#run").hidden = true;
+  draw(BOOT.run);
+} else {
+  $("#saved").hidden = true;
+  $("#about").textContent = "Running your rules…";
+  setForm({...BOOT.defaults, ...Object.fromEntries(new URLSearchParams(location.hash.slice(1)))});
+  run();
+}
+</script>
+</body>
+</html>
