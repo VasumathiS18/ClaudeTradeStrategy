@@ -60,6 +60,10 @@ def test_files_in_several_shapes():
     assert [parse(csv_of(f"a,,{d},buy,1,1"), "x.csv")[0][0]["date"] for d in ("15 Mar 2024", "15-Mar-24", "2024-03-15 09:15:00", "31-02-2024", "")] == ["2024-03-15"] * 3 + [None] * 2
     api = b"tradingSymbol,isin,transactionType,tradedQuantity,tradedPrice,exchangeTime\nABC,INE1,SELL,10,5.5,2024-03-15 10:00:00\n"
     assert parse(api, "x.csv")[0][0] | {"n": 0} == {"n": 0, "s": "ABC", "isin": "INE1", "date": "2024-03-15", "side": "sell", "shares": 10, "price": 5.5, "bad": []}
+    sheet = b"Script\tDate\tBuy/Sell\tShares\tPrice\tNote\nAAA\t16-11-2026\tBUY\t200\t42\t\nAAA\t20-07-2026\tBUY\t142\t105\tIPO\nBBB\t14-07-2026\tBUY\t1\t2819.3\n"
+    for raw, name in ((sheet, "x.txt"), (sheet.replace(b"\t", b","), "x.csv")):
+        assert [(r["s"], r["date"], r["side"], r["shares"], r["price"], r["bad"]) for r in parse(raw, name)[0]] == [
+            ("AAA", "2026-11-16", "buy", 200, 42, []), ("AAA", "2026-07-20", "buy", 142, 105, []), ("BBB", "2026-07-14", "buy", 1, 2819.3, [])]
     for raw, name in ((b"Symbol,Date\nA,1", "x.csv"), (b"", "x.csv"), (b"PK\x03\x04bad", "x.xlsx"), (csv_of(), "x.csv"), (b"\xd0\xcf", "x.xls")):
         with pytest.raises(Unreadable):
             parse(raw, name)

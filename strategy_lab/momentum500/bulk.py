@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 # heading, letters and digits only -> field. The first match in a file wins.
 HEADINGS = {
-    "s": ["symbol", "nsesymbol", "tradingsymbol", "ticker", "stock", "stockname", "stocksymbol", "scrip", "scripname", "scripsymbol", "name", "company", "companyname", "security", "securityname", "instrument"],
+    "s": ["symbol", "nsesymbol", "tradingsymbol", "ticker", "stock", "stockname", "stocksymbol", "scrip", "script", "scriptname", "scripname", "scripsymbol", "name", "company", "companyname", "security", "securityname", "instrument"],
     "isin": ["isin", "isincode", "isinoptional", "isinno", "isinnumber"],
     "date": ["date", "tradedate", "buydate", "purchasedate", "transactiondate", "dateofpurchase", "orderdate", "exchangetime"],
     "side": ["buyorsell", "buysell", "side", "type", "tradetype", "transactiontype", "action", "transaction", "bs"],
