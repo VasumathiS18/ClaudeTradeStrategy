@@ -10,10 +10,10 @@ from datetime import date, datetime
 HEADINGS = {
     "s": ["symbol", "nsesymbol", "tradingsymbol", "ticker", "stock", "stockname", "stocksymbol", "scrip", "scripname", "scripsymbol", "name", "company", "companyname", "security", "securityname", "instrument"],
     "isin": ["isin", "isincode", "isinoptional", "isinno", "isinnumber"],
-    "date": ["date", "tradedate", "buydate", "purchasedate", "transactiondate", "dateofpurchase", "orderdate"],
+    "date": ["date", "tradedate", "buydate", "purchasedate", "transactiondate", "dateofpurchase", "orderdate", "exchangetime"],
     "side": ["buyorsell", "buysell", "side", "type", "tradetype", "transactiontype", "action", "transaction", "bs"],
     "shares": ["shares", "quantity", "qty", "noofshares", "numberofshares", "quantitylot", "tradedquantity", "buyqty", "buyquantity"],
-    "price": ["price", "pricepershare", "tradeprice", "buyprice", "rate", "averageprice", "avgprice", "purchaseprice", "averagebuyprice", "pricers"],
+    "price": ["price", "pricepershare", "tradeprice", "buyprice", "rate", "averageprice", "avgprice", "purchaseprice", "averagebuyprice", "pricers", "tradedprice"],
 }
 NEEDED = {"date": "Date", "shares": "Shares", "price": "Price per share"}
 SIDES = {**dict.fromkeys(("b", "buy", "bought", "purchase", "purchased"), "buy"), **dict.fromkeys(("s", "sell", "sold", "sale"), "sell")}

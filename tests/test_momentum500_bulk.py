@@ -58,6 +58,8 @@ def test_files_in_several_shapes():
     broker = b"\xef\xbb\xbfTrades of a client\n\nsymbol;isin;trade_date;exchange;trade_type;quantity;price;trade_id\nABC;INE1;2024-03-15;NSE;buy;10;5.5;1\n"
     assert parse(broker, "x.csv")[0][0] | {"n": 0} == {"n": 0, "s": "ABC", "isin": "INE1", "date": "2024-03-15", "side": "buy", "shares": 10, "price": 5.5, "bad": []}
     assert [parse(csv_of(f"a,,{d},buy,1,1"), "x.csv")[0][0]["date"] for d in ("15 Mar 2024", "15-Mar-24", "2024-03-15 09:15:00", "31-02-2024", "")] == ["2024-03-15"] * 3 + [None] * 2
+    api = b"tradingSymbol,isin,transactionType,tradedQuantity,tradedPrice,exchangeTime\nABC,INE1,SELL,10,5.5,2024-03-15 10:00:00\n"
+    assert parse(api, "x.csv")[0][0] | {"n": 0} == {"n": 0, "s": "ABC", "isin": "INE1", "date": "2024-03-15", "side": "sell", "shares": 10, "price": 5.5, "bad": []}
     for raw, name in ((b"Symbol,Date\nA,1", "x.csv"), (b"", "x.csv"), (b"PK\x03\x04bad", "x.xlsx"), (csv_of(), "x.csv"), (b"\xd0\xcf", "x.xls")):
         with pytest.raises(Unreadable):
             parse(raw, name)
