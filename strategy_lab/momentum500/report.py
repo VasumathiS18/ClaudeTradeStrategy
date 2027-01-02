@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from strategy_lab.momentum500 import defaults
-from strategy_lab.momentum500.engine import Market, simulate, summary
+from strategy_lab.momentum500.engine import Market, charge, screen, simulate, summary
 
 PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")     # read once, so a running server never mixes versions
 REASONS = {"RULE": "Exit rule", "STOP": "Stop-loss", "LEFT": "Left NIFTY 500", "GONE": "Stopped trading", "OPEN": "Still held"}
@@ -47,6 +47,31 @@ def portfolio(m: Market, p: dict, r: dict, trades: list[dict]) -> dict:
     return {"date": day(m, end), "rows": sorted(rows, key=lambda x: -x["value"]), "cash": num(total - r["invested"][-1]), "total": num(total)}
 
 
+def fresh_start(m: Market, p: dict, charges: dict, spare: int = 10) -> dict:
+    """What the rules would buy from cash at the next open, judged on the newest close in the data, whatever the test period. Sizes use that close."""
+    i = len(m.dates) - 1
+    scan, c, slip = screen(m, p, i), charges if p["charges"] == "on" else None, p["slippage_pct"] / 100
+    ma = m.average(p["ma_len"])[i] if p["ma_len"] else None
+    share = p["capital"] / p["slots"] * (p["first_pct"] / 100 if p["add"] != "off" else 1)
+    cash, picked, rows, order = float(p["capital"]), 0, [], scan["order"]
+    for k, s in enumerate(order):
+        free = p["slots"] - picked
+        if free <= 0 and len([x for x in rows if x["state"] == "next"]) >= spare:
+            break
+        price = m.last[i, s] / m.factor[i, s]
+        each = price * (1 + slip) * (1 + charge(c, 1.0, "buy"))
+        n = int(min(share, cash / min(free, len(order) - k)) / each) if free > 0 else 0
+        state = "next" if free <= 0 else "buy" if n else "costly"
+        if n:
+            picked, cash = picked + 1, cash - n * each
+        rows.append({"rank": k + 1, "s": m.symbols[s], "price": num(price), "ret": num(scan["ret"][s] * 100, 1), "steps": [num(x[s] * 100, 1) for x in scan["steps"]],
+                     "rsi": num(scan["rsi"][s], 1), "ma": None if ma is None else num((m.last[i, s] / ma[s] - 1) * 100, 1), "day": num((m.last[i, s] / m.last[i - 1, s] - 1) * 100, 1),
+                     "state": state, "shares": n, "cost": num(n * each)})
+    w = np.searchsorted(m.week_ends, i, side="right") - 1
+    return {"date": day(m, i), "week": day(m, m.week_ends[w]) if w >= 0 else None, "index": scan["in_index"], "strong": scan["strong"], "passed": len(order),
+            "rows": rows, "cash": num(cash), "paused": p["pause"] == "on" and m.index_below(p["pause_len"], i)}
+
+
 def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None) -> dict:
     r = simulate(m, p, charges)
     lo, hi = r["lo"], r["hi"]
@@ -63,7 +88,7 @@ def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None) ->
     log = [{"d": day(m, e["i"]), "in": name(e["bought"]), "more": name(e["added"]), "out": name(e["sold"]), "wait": name(e["waiting"]), "strong": e["strong"], "passed": e["passed"],
             "index": e["in_index"], "held": e["held"], "paused": e["paused"]} for e in r["log"]]
     return {"params": p, "summary": summary(m, r, p), "dates": [str(d.date()) for d in m.dates[lo:hi]], "lines": {k: np.round(v, 0).tolist() for k, v in lines.items()},
-            "invested": np.round(r["invested"] / r["value"] * 100, 1).tolist(), "trades": trades, "portfolio": portfolio(m, p, r, list(zip(listed, trades))), "log": log, "reasons": REASONS, "notes": notes or {}}
+            "invested": np.round(r["invested"] / r["value"] * 100, 1).tolist(), "trades": trades, "portfolio": portfolio(m, p, r, list(zip(listed, trades))), "fresh": fresh_start(m, p, charges), "log": log, "reasons": REASONS, "notes": notes or {}}
 
 
 def stock_payload(m: Market, p: dict, symbol: str, start: str, end: str | None) -> dict:

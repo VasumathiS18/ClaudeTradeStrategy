@@ -32,7 +32,7 @@ button:disabled { opacity: .45; cursor: default; }
 button.main { background: #1f6fc9; border-color: #1f6fc9; color: #fff; font-weight: 600; }
 button.main:hover:not(:disabled) { background: #195ca8; }
 button.text { min-height: 0; padding: 0; border: 0; background: none; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
-button[aria-pressed=true] { border-color: var(--link); color: var(--link); font-weight: 600; }
+button[aria-pressed=true], button[aria-selected=true] { border-color: var(--link); color: var(--link); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 .quiet { color: var(--ink2); }
 .small { font-size: 12.5px; }
@@ -147,7 +147,15 @@ dialog h3 { font-size: 14px; margin: 14px 0 4px; }
     </div>
     <button type="button" id="open" aria-expanded="false">Settings</button>
   </header>
-  <div id="report" hidden>
+  <nav id="tabs" class="bars" role="tablist" aria-label="Views" style="margin: 0" hidden>
+    <button type="button" role="tab" id="t_report" aria-controls="report" aria-selected="true">Backtest</button>
+    <button type="button" role="tab" id="t_fresh" aria-controls="fresh" aria-selected="false">Start today</button>
+  </nav>
+  <section class="card" id="fresh" role="tabpanel" aria-labelledby="t_fresh" hidden>
+    <div class="filters"><h2 style="margin: 0">If you started this portfolio now</h2><div class="right"><button type="button" id="freshCsv">Download CSV</button></div></div>
+    <p id="freshSay" style="margin-bottom: 10px"></p><p id="freshWarn" class="loss" style="margin-bottom: 10px" hidden></p>
+    <div id="freshList"></div><ul class="facts small quiet" id="freshNote"></ul></section>
+  <div id="report" role="tabpanel" aria-labelledby="t_report" hidden>
     <section class="card tiles" id="tiles" aria-label="Summary"></section>
     <section class="card"><div class="filters"><h2 id="heldName" style="margin: 0"></h2><div class="right"><button type="button" id="heldCsv">Download CSV</button></div></div><div id="held"></div><p class="quiet small" id="heldNote" style="margin-top: 8px"></p></section>
     <section class="card"><h2>Value of the portfolio</h2><div class="key" id="key"></div><div id="value" class="chart"></div>
@@ -346,7 +354,8 @@ function draw(r) {
   const end = R.dates[R.dates.length - 1];
   $("#about").textContent = `${dmy(R.dates[0])} to ${dmy(end)}, ${rs(p.capital)} at the start, at most ${p.slots} stocks`;
   $("#diff").textContent = diff.length ? `Changed from your rules: ${diff.join("; ")}.` : "These are your original rules.";
-  $("#report").hidden = false;
+  $("#tabs").hidden = false;
+  openTab($("#t_fresh").getAttribute("aria-selected") === "true" ? "fresh" : "report");
   const me = s.strategy, final = R.lines.strategy[R.lines.strategy.length - 1];
   const tile = (name, value, sub, cls) => make("div", null, make("span", {class: "quiet"}, name), make("b", {class: cls}, value), make("span", {class: "quiet small"}, sub));
   const others = f => names.slice(1).map(k => `${k} ${f(s[k])}`).join(", ");
@@ -373,6 +382,7 @@ function draw(r) {
       ...r.summary.halves.map(h => tone(h.strategy.cagr)), r.summary.trades.closed ? pc(r.summary.trades.won / r.summary.trades.closed) : "",
       r === R ? make("span", {class: "quiet keep"}, "On screen") : make("button", {type: "button", class: "text keep", click: () => draw(r)}, "Show")]).reverse()));
   fill("#f_why", make("option", {value: ""}, "All"), Object.entries(R.reasons).filter(([k]) => R.trades.some(t => t.why === k)).map(([k, v]) => make("option", {value: k}, v)));
+  listFresh();
   listHeld();
   listTrades();
   const many = x => x.length ? x.join(", ") : "\u2013";
@@ -416,6 +426,31 @@ function lineChart(w, days, series, o) {
   });
   svg.addEventListener("pointerleave", () => { untip(); cross.setAttribute("visibility", "hidden"); });
   return svg;
+}
+function openTab(name) {
+  for (const t of ["report", "fresh"]) { $("#" + t).hidden = t !== name; $("#t_" + t).setAttribute("aria-selected", t === name); }
+}
+function listFresh() {
+  const f = R.fresh, p = R.params, buys = f.rows.filter(x => x.state === "buy"), old = Math.floor((Date.now() - Date.parse(f.date)) / 864e5);
+  $("#freshSay").textContent = `Based on closing prices of ${dmy(f.date)} and weekly RSI up to the week ending ${f.week ? dmy(f.week) : "unknown"}. ${num(f.passed)} of ${num(f.index)} NIFTY 500 stocks pass both filters. `
+    + `With ${rs(p.capital)} and at most ${p.slots} stocks, the rules would buy these ${buys.length} at the next market open.`;
+  const warn = [f.paused && `Your weak-market setting says do not buy now: NIFTY 50 is below its ${p.pause_len}-day average.`, !SAVED && old > 4 && `These prices are ${old} days old. Update them before using this list.`].filter(Boolean);
+  $("#freshWarn").textContent = warn.join(" ");
+  $("#freshWarn").hidden = !warn.length;
+  const state = {buy: make("b", {class: "gain"}, "Buy"), next: make("span", {class: "keep quiet"}, "Next in line"), costly: "Skipped: one share costs more than its part"};
+  fill("#freshList", table([["Rank", "num"], ["Stock"], [""], ["Last close", "num"], ["Shares", "num"], ["Money needed", "num"], [`${p.far_months}-month return`, "num"], ["Three stretches", "num"], ["Weekly RSI", "num"],
+    p.ma_len && [`From ${p.ma_len}-day average`, "num"]].filter(Boolean),
+    [...f.rows.map(x => [num(x.rank), x.s, state[x.state].cloneNode ? state[x.state].cloneNode(true) : state[x.state], num(x.price, 2), x.shares ? num(x.shares) : "", x.shares ? rs(x.cost) : "", tone(x.ret / 100),
+      x.steps.map(v => pc(v / 100)).join(", "), num(x.rsi, 1), p.ma_len && tone(x.ma / 100)]), ["", make("b", null, "Cash left"), "", "", "", make("b", null, rs(f.cash)), "", "", "", p.ma_len && ""]].map(r => r.filter(x => x !== null && x !== false))));
+  fill("#freshNote", ["This list follows the settings on the left, and always uses the newest prices, whatever the To date.",
+    "Shares and money are estimates from the last close, with charges and slippage. The next open can be different.",
+    "It differs from the portfolio in the backtest, which bought its stocks over the past months and still holds them.",
+    "It is the output of a tested rule, not advice. The same rules have fallen by about a third or more in past years."].map(x => make("li", null, x)));
+}
+function saveFresh() {
+  const f = R.fresh;
+  saveAs([["Rank", "Stock", "Action", `Close on ${f.date}`, "Ranking-period return %", "Stretch 1 %", "Stretch 2 %", "Stretch 3 %", "Weekly RSI", "Against exit average %", "Last day %", "Shares", "Money needed Rs"],
+    ...f.rows.map(x => [x.rank, x.s, {buy: "Buy", next: "Next in line", costly: "Skipped"}[x.state], x.price, x.ret, ...x.steps, x.rsi, x.ma ?? "", x.day, x.shares, x.cost])].map(r => r.join(",")).join("\r\n"), `start_today_${f.date}.csv`);
 }
 function listHeld() {
   const h = R.portfolio, p = R.params, rest = (name, v) => [make("b", null, name), "", "", "", "", "", make("b", null, rs(v)), h.total ? pc(v / h.total) : "", "", "", ""];
@@ -486,6 +521,9 @@ $("#f_net").addEventListener("change", listTrades);
 $("#f_why").addEventListener("change", listTrades);
 $("#csv").addEventListener("click", saveCsv);
 $("#heldCsv").addEventListener("click", saveHeld);
+$("#freshCsv").addEventListener("click", saveFresh);
+$("#t_report").addEventListener("click", () => openTab("report"));
+$("#t_fresh").addEventListener("click", () => openTab("fresh"));
 $("#shut").addEventListener("click", () => $("#viewer").close());
 if (SAVED) {
   for (const x of document.querySelectorAll("#form input, #form select, #form button")) x.disabled = true;

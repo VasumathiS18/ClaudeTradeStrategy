@@ -8,7 +8,7 @@ import pytest
 from strategy_lab.indicators.core import rsi
 from strategy_lab.momentum500 import check_params, defaults, load_config
 from strategy_lab.momentum500.data import exact_factor, load, rights_factor
-from strategy_lab.momentum500.report import run_payload
+from strategy_lab.momentum500.report import fresh_start, run_payload
 from strategy_lab.momentum500.serve import VERSION, Handler, Server, same_version
 from strategy_lab.momentum500.engine import Market, charge, deepest_fall, rsi_table, screen, simulate, summary
 
@@ -233,6 +233,20 @@ def test_portfolio_adds_up_and_shows_the_exit_rule():
         assert x["shares"] * x["price"] == pytest.approx(x["value"], rel=1e-3) and x["shares"] == run["trades"][x["n"] - 1]["shares"]
         assert x["low"] == (x["rsi"] < 60) and x["under"] == (x["price"] < x["ma"])
     assert any(x["low"] and x["under"] for x in h["rows"])
+
+
+@pytest.mark.parametrize("kw", [{}, {"slots": 30}, {"slots": 5, "rank": "rsi"}, {"add": "up"}, {"capital": 10000}])
+def test_starting_today_buys_what_the_backtest_would_buy_next_morning(kw):
+    paths = {f"S{k}": wave(seed=k, noise=0.02) * (1 + k % 4 * 3) for k in range(40)}
+    full = market(paths)
+    k = next(i for i in range(450, 520) if full.dates[i].month != full.dates[i - 1].month)                  # first session of a month
+    p = params(**{"charges": "on", "slippage_pct": 0.2, "rsi_min": 55, "from": str(full.dates[k].date()), **kw})
+    full.open[k] = full.close[k - 1]
+    f = fresh_start(market({n: v[:k] for n, v in paths.items()}), p, CFG["charges"])
+    r = simulate(full, p, CFG["charges"])
+    want = [(full.symbols[t["s"]], t["buys"][0]["shares"]) for t in sorted(r["trades"], key=lambda t: t["rank"]) if t["i_in"] == k]
+    assert want and [(x["s"], x["shares"]) for x in f["rows"] if x["state"] == "buy"] == want
+    assert f["cash"] + sum(x["cost"] for x in f["rows"]) == pytest.approx(p["capital"], abs=0.5) and f["cash"] >= 0
 
 
 # ---------------------------------------------------------------- data loader
