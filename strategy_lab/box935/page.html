@@ -559,6 +559,9 @@ function notes() {
     idle > 0 && line(`${num(idle)} trading ${idle === 1 ? "day" : "days"} had no trade: ${quiet.map(([why, n]) => `${why} (${num(n)})`).join(", ")}.`),
     line(`Buys at the open of the minute after the breakout candle closes. Slippage of ${p.slippage} points is taken on the buy and on the sell, and the exit percentages are measured from the buy price including slippage.`),
     p.from < "2026-01-01" && line(`Every trade is ${p.lots * p.lot_size} qty, also in years when NIFTY's lot size was different.`),
+    p.fresh_candles > 1 && p.reentry !== "any" && line(`A break counts as fresh only if none of the ${p.fresh_candles} candles before it (${p.fresh_candles * p.signal_tf} min) closed beyond that side of the box.`),
+    p.into !== "off" && line(`A PE is also bought when a candle closes back in the box right after one that closed above it${p.into === "both" ? ", and a CE when it comes back in from below" : ""}${p.into_from === "later" ? ", but never as the first trade of the day" : ""}.`),
+    p.trend !== "off" && line(`The trend is the direction of the ${p.trend_ema} EMA of NIFTY's ${p.signal_tf}-min closes: its value now against ${p.trend_back} candles (${p.trend_back * p.signal_tf} min) earlier. A CE is bought only while it rises and a PE only while it falls${p.trend_min ? `, and only if it moved at least ${p.trend_min}% of NIFTY in that time` : ""}${p.trend === "later" ? ", except on the first trade of the day" : ""}. After a skipped break that side needs a fresh break.`),
     line("If several exit levels are touched within one minute, the worst one for you is used."),
     line("RSI runs on continuously from earlier days, as on charting platforms.", p.rsi_check === "live" &&
       " It is checked every minute: until a candle has closed, NIFTY's last 1-minute price counts as its close, as on a live chart."),
@@ -639,14 +642,18 @@ async function show(i) {
   fill("#why", make("b", null, R.reasons[t.why] + "."), t.cond, " ", flags(t));
   fill("#facts", table([[""], [""]], [
     [`Box ${p.box_start} to ${clock(b0 + p.box_minutes)}`, `High ${pt(t.box_hi)}, low ${pt(t.box_lo)} (${num((t.box_hi - t.box_lo) / 100, 2)} pts)`],
-    [`Breakout candle`, `${clock(t.t_sig - p.signal_tf)} to ${clock(t.t_sig)}, closed at ${pt(t.sig_close)}, ${pt(Math.abs(t.sig_close - edge))} ${up ? "above" : "below"} the box`],
+    t.into ? ["Signal candle", `${clock(t.t_sig - p.signal_tf)} to ${clock(t.t_sig)}, closed at ${pt(t.sig_close)}, back in the box from ${up ? "below" : "above"}`]
+    : [`Breakout candle`, `${clock(t.t_sig - p.signal_tf)} to ${clock(t.t_sig)}, closed at ${pt(t.sig_close)}, ${pt(Math.abs(t.sig_close - edge))} ${up ? "above" : "below"} the box`],
+    t.away && [`Not ${up ? "above" : "below"} the box before it`, `${num(t.away)} candle${t.away > 1 ? "s" : ""} (${num(t.away * p.signal_tf)} min)`],
+    t.ema && t.ema[0] != null && [`${p.trend_ema} EMA`, `${t.ema[1] > t.ema[0] ? "Rising" : "Falling"}: ${num(t.ema[1], 2)} now, was ${num(t.ema[0], 2)} ${p.trend_back * p.signal_tf} min earlier (moved ${num(Math.abs(t.ema[1] - t.ema[0]) / t.sig_close * 10000, 3)}%)${p.trend === "later" && t.k === 1 ? " (not checked on the first trade)" : ""}`],
+    R.skips[t.d] && ["Skipped that day", R.skips[t.d].map(([m, side]) => `${side} at ${clock(m)}`).join(", ") + `, the ${p.trend_ema} EMA was against it${p.trend_min ? " or too flat" : ""}`],
     ["Bought", `${clock(t.t_in)} at ${pt(t.raw_in)} (${pt(t.buy)} with slippage)`],
     ["Sold", `${clock(t.t_out)} at ${pt(t.raw_out)}, after ${t.t_out - t.t_in} min`],
     ["Highest", `${pt(t.hi)} at ${clock(t.hi_t)} (${pct(t.hi, t.buy)})`],
     ["Lowest", `${pt(t.lo)} at ${clock(t.lo_t)} (${pct(t.lo, t.buy)})`],
     ["Contract", `${t.strike} ${t.side}, expiry ${weekday(t.expiry)} ${dmy(t.expiry)}`],
     ["Profit", `${plus(t.gross)} before costs, ${rs(t.costs)} costs, ${plus(t.net)} after costs`],
-    ["Trade of the day", nth(t.k)]]));
+    ["Trade of the day", nth(t.k)]].filter(Boolean)));
   seen = t.n;
   if (!viewer.open) viewer.showModal();
   try {
@@ -715,6 +722,7 @@ function dayChart(width, t, day) {
   g1.prepend(S("rect", {x: X(b0), width: X(b1) - X(b0), y: Y1(t.box_hi), height: Y1(t.box_lo) - Y1(t.box_hi), class: "wash"}),
     S("rect", {x: X(t.t_sig - tf), width: X(t.t_sig) - X(t.t_sig - tf), y: 0, height: high[0], class: "wash"}));
   candles(g1, Y1, spot);
+  if (day.ema.length) g1.append(S("path", {class: "curve", d: "M" + day.ema.map(([m, v]) => `${X(m - tf / 2).toFixed(1)} ${Y1(v * 100).toFixed(1)}`).join("L")}));
   for (const x of R.trades.filter(x => x.d === t.d)) {     // the day's trades in a strip under the candles
     const a = Math.max(x0, x.t_in), b = Math.min(x1, x.t_out), y = top[0] + high[0] + 5, w = X(b) - X(a);
     if (b <= a) continue;
@@ -740,6 +748,7 @@ function dayChart(width, t, day) {
   if (t.back != null && t.back !== t.need) levels.push([t.back, `${way(p.fallback_pct)} ${pt(t.back)}`, t.t_in, 375]);
   if (t.sl != null) levels.push([t.sl, `Stop ${pt(t.sl)}`, t.t_in, 375]);
   if (t.tp != null) levels.push([t.tp, `Target ${pt(t.tp)}`, t.t_in, 375]);
+  if (t.early != null) levels.push([t.early, `Target in hold ${pt(t.early)}`, t.t_in, Math.min(375, t.t_in + t.wait)]);
   const [g3, Y3, read3] = panel(2, `${t.strike} ${t.side} ${tf}-min`, ...range(bars, [t.buy, t.need, t.raw_in, t.raw_out], .08), 4, v => num(v / 100, 0), levels);
   candles(g3, Y3, bars);
   for (const [m, v, c] of [[t.t_in, t.raw_in, "end"], [t.t_out, t.raw_out, ""]]) g3.append(S("circle", {cx: X(m), cy: Y3(v), r: 5, class: "dot", fill: "var(--ink)"}),
@@ -764,9 +773,9 @@ function dayChart(width, t, day) {
   });
   root.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); read1.textContent = read2.textContent = read3.textContent = ""; });
   const swatch = (style, text) => make("span", null, make("i", {style}), text);
-  fill("#key", swatch("background:var(--wash)", `Box, and the ${tf}-min candle that closed outside it`), swatch("background:var(--hold)", `First ${t.wait} min: no exits`),
+  fill("#key", swatch("background:var(--wash)", `Box, and the ${tf}-min signal candle`), swatch("background:var(--hold)", `First ${t.wait} min: no exits`),
     swatch("background:var(--ink2);border-radius:3px", "This trade (the day's other trades are fainter)"),
-    closes && swatch("background:var(--line);border-radius:50%;width:8px;height:8px", `RSI when a ${p.rsi_tf}-min candle closed`), make("span", null, "Point at a candle to read its prices"));
+    closes && swatch("background:var(--line);border-radius:50%;width:8px;height:8px", `RSI when a ${p.rsi_tf}-min candle closed`), day.ema.length > 0 && swatch("background:var(--line);height:2px;border-radius:0;vertical-align:middle", `${p.trend_ema} EMA on NIFTY`), make("span", null, "Point at a candle to read its prices"));
   root.buyAt = L + X(t.t_in);
   return root;
 }

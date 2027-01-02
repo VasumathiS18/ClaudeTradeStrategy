@@ -31,6 +31,33 @@ fields:
           - [opposite, A fresh break or the other side]
           - [fresh, A fresh break only]
           - [any, Any close outside the box]
+      - {key: fresh_candles, label: Candles back inside before a fresh break, type: int, default: 1, min: 1, max: 120}
+      - key: into
+        label: When NIFTY comes back into the box
+        type: choice
+        default: "off"
+        choices:
+          - ["off", Do nothing]
+          - [pe, "From above: buy a PE"]
+          - [both, "Also from below: buy a CE"]
+      - key: into_from
+        label: That back-in-the-box trade is allowed
+        type: choice
+        default: all
+        choices:
+          - [all, On every trade]
+          - [later, From the 2nd trade of the day]
+      - key: trend
+        label: Moving average trend check
+        type: choice
+        default: "off"
+        choices:
+          - ["off", "Off"]
+          - [later, From the 2nd trade of the day]
+          - [all, Every trade]
+      - {key: trend_ema, label: Moving average length, unit: EMA candles, type: int, default: 9, min: 2, max: 400}
+      - {key: trend_back, label: Its direction is taken over, unit: candles, type: int, default: 10, min: 1, max: 100}
+      - {key: trend_min, label: It must have moved at least, unit: "% of NIFTY", type: float, default: 0, min: 0, max: 5}
       - {key: sides, label: Options to buy, type: choice, default: both, choices: [[both, CE and PE], [CE, CE only], [PE, PE only]]}
   - group: Option
     items:
@@ -63,6 +90,7 @@ fields:
     items:
       - {key: sl_pct, label: Stop-loss from entry, unit: "%", type: number, default: null, min: 1, max: 100, optional: true}
       - {key: tp_pct, label: Target from entry, unit: "%", type: number, default: null, min: 1, max: 1000, optional: true}
+      - {key: hold_tp_pct, label: Target only during the hold time, unit: "%", type: number, default: null, min: 1, max: 1000, optional: true}
       - {key: box_min_pts, label: Skip days with a box under, unit: pts, type: number, default: null, min: 0, max: 2000, optional: true}
       - {key: box_max_pts, label: Skip days with a box over, unit: pts, type: number, default: null, min: 0, max: 2000, optional: true}
   - group: Size and costs

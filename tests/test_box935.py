@@ -12,7 +12,7 @@ import pytest
 from strategy_lab.box935 import check_params, load_config
 from strategy_lab.box935 import data as M
 from strategy_lab.box935 import report as R
-from strategy_lab.box935.engine import clock, hm, rsi, rsi_live, rsi_readings, simulate
+from strategy_lab.box935.engine import clock, ema_then_now, hm, rsi, rsi_live, rsi_readings, simulate
 from strategy_lab.box935.serve import Handler, Server
 
 CFG, DAY = load_config(), "2026-01-05"
@@ -82,6 +82,60 @@ def test_reentry_rules():
     assert [x[2] for x in brief(trades(again))] == ["09:51", "11:06"]
 
 
+def test_a_fresh_break_can_need_more_candles():
+    again = market([(35, UP), (100, 26000), (110, UP)])    # three candles close inside before the second break
+    assert [len(trades(again, fresh_candles=n)) for n in (1, 3, 4)] == [2, 2, 1]
+    assert [t["away"] for t in trades(again)] == [None, 3]
+    under = market([(35, UP), (100, DOWN), (110, UP)])     # below the box counts as well: not above it
+    assert [len(trades(under, sides="CE", fresh_candles=n)) for n in (3, 4)] == [2, 1]
+    turned = market([(35, UP), (60, DOWN)])                # the other side needs no fresh break
+    assert [x[0] for x in brief(trades(turned, fresh_candles=100))] == ["CE", "PE"]
+
+
+def test_back_into_the_box_from_above_buys_a_pe():
+    fell = market([(35, UP), (100, 26009), (110, DOWN)])   # the CE is out at 10:51, then it closes in the box, later below it
+    assert [(x[0], x[2]) for x in brief(trades(fell))] == [("CE", "09:51"), ("PE", "11:06")]
+    t = trades(fell, into="pe")[1]
+    assert (t["side"], t["strike"], clock(t["t_in"]), t["into"], t["away"]) == ("PE", 26050, "10:57", True, None)
+    held = market([(35, UP), (60, 26000)])                 # it came back in while the CE was still held: no signal later
+    assert len(trades(held, into="pe")) == 1
+    through = trades(market([(35, UP), (100, DOWN)]), into="pe")[1]
+    assert through["into"] is False and clock(through["t_in"]) == "10:57"                                    # straight through: the usual break
+    assert len(trades(market([(35, UP), (100, 26011)]), into="pe", buffer_pts=2)) == 1                       # closed above the box: not in it yet
+    rose = market([(35, DOWN), (100, 25995)])
+    assert [len(trades(rose, into=x)) for x in ("off", "pe", "both")] == [1, 1, 2] and trades(rose, into="both")[1]["side"] == "CE"
+    assert len(trades(fell, into="pe", sides="CE")) == 1
+    poke = market([(35, 26011), (38, 26000)])              # 1 point above the box, then back in, with 2 points asked for
+    assert [len(trades(poke, into="pe", buffer_pts=2, into_from=x)) for x in ("all", "later")] == [1, 0]
+    assert len(trades(fell, into="pe", into_from="later")) == 2                                              # the PE is the 2nd trade: still bought
+
+
+def test_moving_average_runs_across_days():
+    a, b = (np.full(375, x * 100) for x in (100, 200))
+    m = M.Market(["d2"], [""], np.zeros((1, 375, 4)), [("d1", np.arange(375), a), ("d2", np.arange(375), b)], {}, None)
+    e = ema_then_now(m, 3, 3, 2)
+    assert e["d1"][3] == (None, 10000) and e["d2"][3] == (10000, 15000) and e["d2"][9] == (15000, 18750)
+    assert list(e["d2"])[-1] == 375
+
+
+def test_moving_average_check():
+    ups = [(35, UP), (70, 26060), (100, 26000), (110, UP)]                                                   # the second CE comes while NIFTY falls from 26060
+    assert [(x[0], x[2]) for x in brief(trades(market(ups)))] == [("CE", "09:51"), ("CE", "11:06")]
+    on = dict(trend="later", trend_ema=5, trend_back=5)
+    assert len(trades(market(ups), **on)) == 1
+    assert R.run_payload(market(ups), params(**on))["skips"] == {DAY: [[111, "CE"]]}                         # once, not at every candle
+    fell = market([*ups, (114, 26005)])
+    assert [(t["side"], clock(t["t_in"]), t["into"]) for t in trades(fell, into="pe", **on)] == [("CE", "09:51", False), ("PE", "10:57", True)]
+    t = trades(market([*ups, (120, DOWN)]), **on)[1]
+    assert t["side"] == "PE" and t["ema"][1] < t["ema"][0]                                                   # the PE at the close below the box
+    assert len(R.day_payload(market(ups), params(**on), DAY)["ema"]) == 125 and R.day_payload(market(ups), params(), DAY)["ema"] == []
+    rise, fast = market([(35, UP), (100, 26000), (110, UP)]), dict(trend="later", trend_ema=2, trend_back=2)
+    then, now = trades(rise, **fast)[1]["ema"]             # it is rising when the second CE comes
+    assert now > then and [len(trades(rise, trend_min=(now - then) / 260.20 * x, **fast)) for x in (.99, 1.01)] == [2, 1]
+    first = market([(3, 26080), (18, 26000), (35, UP)])    # NIFTY came down before the first break
+    assert [len(trades(first, **{**on, "trend": x})) for x in ("off", "later", "all")] == [1, 1, 0]
+
+
 def test_last_entry_and_expiry_filter():
     assert [x[2] for x in brief(trades(market([(329, UP)])))] == ["14:45"]
     assert trades(market([(332, UP)])) == []
@@ -142,6 +196,10 @@ def test_stop_and_target():
     both = market([(35, UP)], ce=bars(100, wicks=[(50, 111, 90)]))
     assert brief(trades(both, sl_pct=10, tp_pct=10))[0][3:] == ("10:05", 90.45, "SL")            # both in one minute: the stop counts
     assert brief(trades(both, tp_pct=10))[0][3:] == ("10:05", 110.55, "TP")
+    assert brief(trades(both, hold_tp_pct=10))[0][3:] == ("10:05", 110.55, "EARLY")
+    assert brief(trades(both, hold_tp_pct=10, sl_pct=10))[0][5] == "SL" and brief(trades(both, hold_tp_pct=10, tp_pct=5))[0][5] == "TP"
+    for minute, why in ((95, "EARLY"), (96, "TIME")):      # bought at minute 36: minute 95 is the last one of the 60 min hold
+        assert brief(trades(market([(35, UP)], ce=bars(100, [(50, 108)], wicks=[(minute, 125, 108)])), hold_tp_pct=20))[0][5] == why
     assert brief(trades(market([(35, UP)], ce=bars(100, [(50, 80)])), sl_pct=10))[0][3:] == ("10:05", 80, "SL")
 
 
@@ -177,7 +235,7 @@ def test_live_rsi_is_what_a_chart_shows_at_that_minute():
     ({"from": "2026-02-30"}, "from"), ({"from": "2026-05-01", "to": "2026-04-01"}, "from"), ({"wait_min": "1e999"}, "wait_min"), ({"wait_min": "nan"}, "wait_min"),
     ({"wait_min": 2.5}, "wait_min"), ({"max_trades": 0}, "max_trades"), ({"wait_min": ""}, "wait_min"), ({"box_start": "9:35"}, "box_start"), ({"sides": "x"}, "sides"),
     ({"box_minutes": 120, "box_start": "13:00"}, "last_entry"), ({"square_off": "14:45"}, "square_off"), ({"fallback_pct": 6}, "fallback_pct"),
-    ({"ce_exit": 66}, "ce_exit"), ({"pe_exit": 34}, "pe_exit"), ({"box_min_pts": 50, "box_max_pts": 40}, "box_max_pts")])
+    ({"ce_exit": 66}, "ce_exit"), ({"pe_exit": 34}, "pe_exit"), ({"fresh_candles": 0}, "fresh_candles"), ({"trend_ema": 1}, "trend_ema"), ({"trend_min": -1}, "trend_min"), ({"into": "x"}, "into"), ({"box_min_pts": 50, "box_max_pts": 40}, "box_max_pts")])
 def test_bad_parameters_are_named(given, field):
     assert field in check_params(CFG, given)[1]
 
@@ -228,7 +286,8 @@ def test_load_reads_the_parquet_files_and_leaves_out_broken_days(tmp_path):
 EXITS = {
     "LOSS": (dict(ce=bars(100, [(96, 90)])), {}), "SMALL": (dict(ce=bars(100, [(96, 103)])), {}), "TIME": (dict(ce=bars(100, [(96, 120)])), {}),
     "FALLBACK": (dict(ce=bars(100, [(96, 120), (130, 101)])), {}), "RSI": (dict(ce=bars(100, [(96, 120)]), rsi=[(90, 66.0), (105, 60.0)]), {}),
-    "SL": (dict(ce=bars(100, [(50, 80)])), {"sl_pct": 10}), "TP": (dict(ce=bars(100, [(50, 130)])), {"tp_pct": 10})}
+    "SL": (dict(ce=bars(100, [(50, 80)])), {"sl_pct": 10}), "TP": (dict(ce=bars(100, [(50, 130)])), {"tp_pct": 10}),
+    "EARLY": (dict(ce=bars(100, [(50, 130)])), {"hold_tp_pct": 10})}
 
 
 @pytest.mark.parametrize("check", ["live", "close"])

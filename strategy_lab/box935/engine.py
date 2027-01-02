@@ -4,9 +4,15 @@ Box     high / low of the 1-min NIFTY bars in the box window (09:35-09:44, i.e. 
 Entry   a 3-min candle after the box closes above it -> buy CE, below it -> buy PE, at the next minute's open.
         One position at a time, `max_trades` a day, last entry at `last_entry`. `reentry` decides what counts as a signal
         after an exit: opposite = the other side as soon as a candle closes beyond it, the same side only on a fresh
-        break (previous candle was not outside on that side); fresh = both sides need a fresh break; any = every close outside.
+        break (the `fresh_candles` candles before it did not close beyond that side); fresh = both sides need a fresh break;
+        any = every close outside.
+        `into` (pe, both, off): a candle that closes back in the box right after one that closed above it also buys a PE; both =
+        the mirror case, from below, buys a CE.
+        `trend` (later = from the day's 2nd trade, all = every trade, off): a CE only while the moving average of NIFTY's closes
+        rises, a PE only while it falls, see ema_then_now(), and only if it moved at least `trend_min` % of NIFTY. A refused break is over: that side needs a fresh one.
 Strike  nearest 50 to the signal close (halves up), then `strike_itm` strikes in the money.
-Exit    nothing for the first `wait_min` minutes (`late_wait_min` if bought from `late_from`), unless sl_pct / tp_pct are set.
+Exit    nothing for the first `wait_min` minutes (`late_wait_min` if bought from `late_from`), unless sl_pct / tp_pct are set,
+        or hold_tp_pct: a target that counts only in these minutes.
         CHECK     at the end of the wait the option is not up more than `check_pct` % on the buy price -> out at that minute's open.
         FALLBACK  later the option trades back down to buy price + `fallback_pct` % -> out at that level (or the open, if lower).
         RSI       RSI on `rsi_tf`-min NIFTY candles. A candle has to close at or beyond the arm level (the last one before the
@@ -112,6 +118,23 @@ def rsi_live(m: Market, tf: int, n: int) -> dict[str, list]:
     return out
 
 
+def ema_then_now(m: Market, tf: int, n: int, back: int) -> dict[str, dict]:
+    """{session: {minute the candle has closed: (EMA `back` candles earlier or None, EMA)}} of NIFTY's tf-min closes. It runs on from
+    session to session, as on a chart."""
+    key = "ema", tf, n, back
+    if key not in m.rsi:
+        when, ema, out = [], [], {}
+        for d, mins, px in m.rsi_days:
+            k = mins // tf
+            for j in np.flatnonzero(np.r_[k[1:] != k[:-1], True]).tolist():          # last minute of each candle
+                when.append((d, min((int(k[j]) + 1) * tf, MINUTES)))
+                ema.append(ema[-1] + (float(px[j]) - ema[-1]) * 2 / (n + 1) if ema else float(px[j]))
+        for j, (d, t) in enumerate(when):
+            out.setdefault(d, {})[t] = (ema[j - back] if j >= back else None, ema[j])
+        m.rsi[key] = out
+    return m.rsi[key]
+
+
 def frozen(bars, t: int) -> int:
     """Minutes before t in which the option traded at one unchanged price."""
     n = 0
@@ -133,9 +156,10 @@ def run_trade(p: dict, bars, est, side: str, t_sig: int, readings: list, live: l
     back = None if p["fallback_pct"] is None else level(buy * (1 + p["fallback_pct"] / 100))
     sl = None if p["sl_pct"] is None else level(buy * (1 - p["sl_pct"] / 100))
     tp = None if p["tp_pct"] is None else level(buy * (1 + p["tp_pct"] / 100))
+    early = None if p["hold_tp_pct"] is None else level(buy * (1 + p["hold_tp_pct"] / 100))     # target for the hold only
     up = side == "CE"
     arm, leave = (p["ce_arm"], p["ce_exit"]) if up else (p["pe_arm"], p["pe_exit"])
-    r = {"t_in": t0, "raw_in": raw, "buy": buy, "wait": wait, "t_chk": None, "px_chk": None, "need": need, "back": back, "sl": sl, "tp": tp,
+    r = {"t_in": t0, "raw_in": raw, "buy": buy, "wait": wait, "t_chk": None, "px_chk": None, "need": need, "back": back, "sl": sl, "tp": tp, "early": early,
          "rsi_chk": None, "arm_t": None, "arm_v": None, "ext_t": None, "ext_v": None, "rsi_out": None,
          "hi": raw, "hi_t": t0, "lo": raw, "lo_t": t0}
 
@@ -166,11 +190,14 @@ def run_trade(p: dict, bars, est, side: str, t_sig: int, readings: list, live: l
         if c == 0:
             continue
         last = t
+        soon = early is not None and t < t0 + wait and (tp is None or early < tp)
         if t >= sq:
             return done(t, o, "TIME", False)
         if t > t0:
             if sl is not None and o <= sl:
                 return done(t, o, "SL", False)
+            if soon and o >= early:
+                return done(t, o, "EARLY", False)
             if tp is not None and o >= tp:
                 return done(t, o, "TP", False)
         if t >= t0 + wait:
@@ -197,6 +224,8 @@ def run_trade(p: dict, bars, est, side: str, t_sig: int, readings: list, live: l
             return done(t, min(o, sl), "SL", True)
         if q is not None and back is not None and l <= back:
             return done(t, back, "FALLBACK", True)
+        if soon and h >= early:
+            return done(t, early, "EARLY", True)
         if tp is not None and h >= tp:
             return done(t, tp, "TP", True)
         if h > r["hi"]:
@@ -215,6 +244,7 @@ def simulate(m: Market, p: dict) -> dict:
     readings = rsi_readings(m, p["rsi_tf"], p["rsi_len"])
     live = rsi_live(m, p["rsi_tf"], p["rsi_len"]) if p["rsi_check"] == "live" else {}
     qty = p["lots"] * p["lot_size"]
+    average = {} if p["trend"] == "off" else ema_then_now(m, tf, p["trend_ema"], p["trend_back"])
     trades, days = [], []
     for i, d in enumerate(m.dates):
         if not p["from"] <= d <= p["to"]:
@@ -222,7 +252,7 @@ def simulate(m: Market, p: dict) -> dict:
         s, expiry = m.spot[i], m.expiry[i] == d
         hi, lo = int(s[b0:b1, HIGH].max()), int(s[b0:b1, LOW].min())
         size = (hi - lo) / POINT
-        day = {"d": d, "hi": hi, "lo": lo, "n": 0, "note": ""}
+        day = {"d": d, "hi": hi, "lo": lo, "n": 0, "note": "", "skip": []}    # skip = [minute, side] the moving average refused
         days.append(day)
         if (p["expiry_day"] == "skip" and expiry) or (p["expiry_day"] == "only" and not expiry):
             day["note"] = "expiry filter"
@@ -230,20 +260,37 @@ def simulate(m: Market, p: dict) -> dict:
         if (p["box_min_pts"] is not None and size < p["box_min_pts"]) or (p["box_max_pts"] is not None and size > p["box_max_pts"]):
             day["note"] = "box size filter"
             continue
-        prev = traded = None
+        used, refused = set(), None                        # sides that need a fresh break; last break the moving average refused
         free, broke = 0, False
+        since = dict.fromkeys(("CE", "PE"), MINUTES)       # candles closed after the last one beyond that side
         for t in range(first + tf, MINUTES + 1, tf):       # t = minute the candle has closed = entry minute
             if t > last_entry or t >= sq or day["n"] >= p["max_trades"]:
                 break
             c = int(s[t - 1, CLOSE])
             side = "CE" if c > hi + buf else "PE" if c < lo - buf else None
-            fresh, prev = side != prev, side
+            away = since.get(side)
+            since = {x: 0 if x == side else n + 1 for x, n in since.items()}
+            back = False                                   # came back into the box
+            if side is None and p["into"] != "off" and lo <= c <= hi and (day["n"] or p["into_from"] == "all"):
+                before = int(s[t - tf - 1, CLOSE])
+                side = "PE" if before > hi else "CE" if before < lo and p["into"] == "both" else None
+                back, away = side is not None, MINUTES
             if side is None:
                 continue
+            fresh = away >= p["fresh_candles"]
             broke = True
             if t < free or p["sides"] not in ("both", side):
                 continue
-            if not (fresh or p["reentry"] == "any" or (p["reentry"] == "opposite" and side != traded)):
+            if not (fresh or p["reentry"] == "any" or (p["reentry"] == "opposite" and side not in used)):
+                continue
+            ema = average.get(d, {}).get(t)
+            wrong = ema and ema[0] is not None and ((ema[1] > ema[0]) != (side == "CE") or abs(ema[1] - ema[0]) < p["trend_min"] / 100 * c)
+            if wrong and (day["n"] or p["trend"] == "all"):
+                if refused != (t - tf, side):
+                    day["skip"].append([t, side])
+                refused = t, side
+                if not back:
+                    used.add(side)
                 continue
             k = int(atm(c)) + (-1 if side == "CE" else 1) * p["strike_itm"] * STEP
             opts, est = m.options(i)
@@ -256,9 +303,10 @@ def simulate(m: Market, p: dict) -> dict:
             costs = 2 * p["slippage"] * qty + p["charges"] * p["lots"]
             day["n"] += 1
             trades.append({"n": len(trades) + 1, "d": d, "k": day["n"], "side": side, "strike": k, "expiry": m.expiry[i],
-                           "t_sig": t, "sig_close": c, "box_hi": hi, "box_lo": lo, **r,
+                           "t_sig": t, "sig_close": c, "box_hi": hi, "box_lo": lo, "away": None if away >= MINUTES else away,
+                           "into": back, "ema": ema and [x and round(x / POINT, 2) for x in ema], **r,
                            "gross": gross, "costs": costs, "net": gross - costs})
-            traded = side
+            used = {side}
             free = r["t_out"] + (1 if r["inside"] else 0)
         if not day["n"] and not day["note"]:
             day["note"] = "break not traded" if broke else "no close outside the box"

@@ -15,12 +15,12 @@ import numpy as np
 
 from strategy_lab.box935 import load_config
 from strategy_lab.box935.data import CLOSE, MINUTES, POINT, Market, load
-from strategy_lab.box935.engine import clock, rsi_live, rsi_readings, simulate
+from strategy_lab.box935.engine import clock, ema_then_now, rsi_live, rsi_readings, simulate
 from strategy_lab.quantman import data as D
 
 PAGE = Path(__file__).with_name("page.html")
 REASONS = {"LOSS": "In loss at the first check", "SMALL": "Profit too small at the first check", "FALLBACK": "Profit fell back",
-           "RSI": "RSI turned back", "TIME": "End of the day", "SL": "Stop-loss", "TP": "Target", "DATA_END": "Prices ended"}
+           "RSI": "RSI turned back", "TIME": "End of the day", "SL": "Stop-loss", "TP": "Target", "EARLY": "Target during the hold", "DATA_END": "Prices ended"}
 
 
 # ---------------------------------------------------------------- words
@@ -62,6 +62,8 @@ def rules(p: dict) -> dict:
         out["SL"] = f"The option fell {p['sl_pct']:g}% below the buy price"
     if p["tp_pct"] is not None:
         out["TP"] = f"The option rose {p['tp_pct']:g}% above the buy price"
+    if p["hold_tp_pct"] is not None:
+        out["EARLY"] = f"The option rose {p['hold_tp_pct']:g}% above the buy price in the first {wait}"
     return out
 
 
@@ -102,6 +104,9 @@ def condition(t: dict, p: dict) -> str:
         return f"At {out} the option fell to {px(t['raw_out'])}, the {p['sl_pct']:g}% stop-loss on the buy price of {px(buy)}."
     if t["why"] == "TP":
         return f"At {out} the option reached {px(t['raw_out'])}, the {p['tp_pct']:g}% target on the buy price of {px(buy)}."
+    if t["why"] == "EARLY":
+        return (f"At {out}, {t['t_out'] - t['t_in']} min after buying, the option reached {px(t['raw_out'])}, the {p['hold_tp_pct']:g}% target on the buy price "
+                f"of {px(buy)}. This target counts only in the first {t['wait']} min.")
     return f"The last option price of the day was at {out}."
 
 
@@ -116,6 +121,9 @@ def steps(t: dict, p: dict) -> list[list[str]]:
             rows.append([f"{name} at {px(t[key])} ({signed(sign * p[key + '_pct'])})",
                          f"{clock(t['t_out'])} at {px(t['raw_out'])}" if hit else f"{word} price {px(t[edge])} at {clock(t[edge + '_t'])}",
                          "exit" if hit else "no"])
+    if t["early"] is not None:
+        rows.append([f"Target in the first {t['wait']} min at {px(t['early'])} ({signed(p['hold_tp_pct'])})",
+                     f"{clock(t['t_out'])} at {px(t['raw_out'])}" if why == "EARLY" else "Did not happen", "exit" if why == "EARLY" else "no"])
     rows.append([f"Hold {t['wait']} min without any exit", f"{clock(t['t_in'])} to {clock(t['t_in'] + t['wait'])}" if t["t_chk"] is not None
                  else gone, "ok" if t["t_chk"] is not None else "skip"])
     rows.append([f"Then profit must be above {signed(p['check_pct'])} (option above {px(t['need'])})",
@@ -141,8 +149,8 @@ def steps(t: dict, p: dict) -> list[list[str]]:
 
 
 # ---------------------------------------------------------------- data for the page
-SEND = ("n", "d", "k", "side", "strike", "expiry", "t_sig", "sig_close", "box_hi", "box_lo", "t_in", "raw_in", "buy", "wait", "t_chk", "px_chk",
-        "need", "back", "sl", "tp", "t_out", "raw_out", "hi", "hi_t", "lo", "lo_t", "est", "stale", "gross", "costs", "net")
+SEND = ("n", "d", "k", "side", "strike", "expiry", "t_sig", "sig_close", "box_hi", "box_lo", "away", "into", "ema", "t_in", "raw_in", "buy", "wait", "t_chk", "px_chk",
+        "need", "back", "sl", "tp", "early", "t_out", "raw_out", "hi", "hi_t", "lo", "lo_t", "est", "stale", "gross", "costs", "net")
 
 
 def run_payload(m: Market, p: dict) -> dict:
@@ -154,6 +162,7 @@ def run_payload(m: Market, p: dict) -> dict:
         if not d["n"]:
             quiet[d["note"]] = quiet.get(d["note"], 0) + 1
     return {"params": p, "rules": rules(p), "reasons": REASONS, "trades": trades, "sessions": [d["d"] for d in res["days"]], "quiet": quiet,
+            "skips": {d["d"]: d["skip"] for d in res["days"] if d["skip"]},
             "left_out": [[d, why] for d, why in m.left_out.items() if p["from"] <= d <= p["to"]]}
 
 
@@ -186,7 +195,8 @@ def day_payload(m: Market, p: dict, d: str) -> dict:
             price[out], rows[out] = t["raw_out"], round(v, 2)
         table = [[x, rows[x], int(m.spot[i][x - 1, CLOSE]), price[x]] for x in sorted(rows)]
         trades[t["k"]] = {"steps": steps(t, p), "bars": candles(a, tf), "table": table, "dots": dots}
-    return {"tf": tf, "spot": candles(m.spot[i], tf), "rsi": rsi, "live": live and [v and round(v, 2) for v in live], "trades": trades}
+    return {"tf": tf, "spot": candles(m.spot[i], tf), "rsi": rsi, "live": live and [v and round(v, 2) for v in live], "trades": trades,
+            "ema": [] if p["trend"] == "off" else [[t, round(v / 100, 2)] for t, (_, v) in ema_then_now(m, tf, p["trend_ema"], p["trend_back"])[d].items()]}
 
 
 def page(boot: dict) -> str:
