@@ -69,6 +69,17 @@ fields:
       - {key: slippage_pct, label: Slippage per side, unit: "%", type: number, default: 0.2, min: 0, max: 5}
       - {key: charges, label: Taxes and charges, type: choice, default: "on", choices: [["on", "Include"], ["off", "Leave out"]]}
 
+# Scores in "Start today", 0 to 100, information only. Each part: [value worth nothing, value worth everything, points]. Starting values, not the user's.
+scores:
+  momentum:
+    return: [0, 100, 40]        # percent over the ranking period
+    rsi: [50, 85, 30]           # weekly RSI
+    weakest_month: [0, 5, 30]   # percent a month in the weakest of the three stretches
+  quality:
+    roe: [0, 20, 40]            # return on equity, percent, last four quarters
+    roce: [0, 20, 30]           # return on capital employed, percent, last full year
+    debt: [1.5, 0, 30]          # debt / equity
+
 # Delivery charges, percent of traded value unless noted. Dhan rates, checked 2027-01-02 on dhan.co/pricing (brokerage is 0).
 charges:
   stt_pct: 0.1                  # buy and sell

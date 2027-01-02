@@ -2,7 +2,8 @@
 
     python -m strategy_lab.momentum500.serve     then use http://127.0.0.1:8936 (opens by itself); Ctrl+C stops it
 
-Only this computer can reach it. It reads saved prices, downloads new ones from NSE only when "Update prices" is pressed, and never places orders.
+Only this computer can reach it. It reads saved prices, downloads new ones from NSE only when "Update prices" is pressed, asks Dhan for company figures
+when "Start today" is opened, and never places orders.
 """
 import argparse
 import hashlib
@@ -18,6 +19,7 @@ from pathlib import Path
 from strategy_lab.momentum500 import check_params, load_config
 from strategy_lab.momentum500.data import load
 from strategy_lab.momentum500.report import boot, csv_text, page, run_payload, stock_payload
+from strategy_lab.momentum500.scores import company_scores
 from strategy_lab.momentum500.update import update
 
 HERE = Path(__file__).parent
@@ -57,6 +59,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.start_update())
         if self.path == "/api/update/status":
             return self.reply(200, self.job)
+        if self.path == "/api/quality":
+            try:
+                known = set(self.got.market.symbols)
+                want = [s for s in json.loads(self.rfile.read(size))["stocks"] if s in known][:60]
+            except (KeyError, ValueError, TypeError):
+                return self.reply(400, {"error": "Bad request"})
+            return self.reply(200, company_scores(self.cfg, self.got.folder, want))
         try:
             ask, g = json.loads(self.rfile.read(size)), self.got
             p, bad = check_params(self.cfg, ask["params"])

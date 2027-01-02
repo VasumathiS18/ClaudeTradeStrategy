@@ -7,8 +7,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from strategy_lab.momentum500 import defaults
+from strategy_lab.momentum500 import defaults, load_config
 from strategy_lab.momentum500.engine import Market, charge, screen, simulate, summary
+from strategy_lab.momentum500.scores import momentum
 
 PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")     # read once, so a running server never mixes versions
 REASONS = {"RULE": "Exit rule", "STOP": "Stop-loss", "LEFT": "Left NIFTY 500", "GONE": "Stopped trading", "OPEN": "Still held"}
@@ -47,7 +48,7 @@ def portfolio(m: Market, p: dict, r: dict, trades: list[dict]) -> dict:
     return {"date": day(m, end), "rows": sorted(rows, key=lambda x: -x["value"]), "cash": num(total - r["invested"][-1]), "total": num(total)}
 
 
-def fresh_start(m: Market, p: dict, charges: dict, spare: int = 10) -> dict:
+def fresh_start(m: Market, p: dict, charges: dict, cfg: dict, spare: int = 10) -> dict:
     """What the rules would buy from cash at the next open, judged on the newest close in the data, whatever the test period. Sizes use that close."""
     i = len(m.dates) - 1
     scan, c, slip = screen(m, p, i), charges if p["charges"] == "on" else None, p["slippage_pct"] / 100
@@ -66,13 +67,14 @@ def fresh_start(m: Market, p: dict, charges: dict, spare: int = 10) -> dict:
             picked, cash = picked + 1, cash - n * each
         rows.append({"rank": k + 1, "s": m.symbols[s], "price": num(price), "ret": num(scan["ret"][s] * 100, 1), "steps": [num(x[s] * 100, 1) for x in scan["steps"]],
                      "rsi": num(scan["rsi"][s], 1), "ma": None if ma is None else num((m.last[i, s] / ma[s] - 1) * 100, 1), "day": num((m.last[i, s] / m.last[i - 1, s] - 1) * 100, 1),
-                     "state": state, "shares": n, "cost": num(n * each)})
+                     "state": state, "shares": n, "cost": num(n * each),
+                     "mom": momentum(cfg, p, float(scan["ret"][s]), float(scan["rsi"][s]), [float(x[s]) for x in scan["steps"]])})
     w = np.searchsorted(m.week_ends, i, side="right") - 1
     return {"date": day(m, i), "week": day(m, m.week_ends[w]) if w >= 0 else None, "index": scan["in_index"], "strong": scan["strong"], "passed": len(order),
             "rows": rows, "cash": num(cash), "paused": p["pause"] == "on" and m.index_below(p["pause_len"], i)}
 
 
-def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None) -> dict:
+def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None, cfg: dict | None = None) -> dict:
     r = simulate(m, p, charges)
     lo, hi = r["lo"], r["hi"]
     lines = {"strategy": r["value"]}
@@ -88,7 +90,7 @@ def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None) ->
     log = [{"d": day(m, e["i"]), "in": name(e["bought"]), "more": name(e["added"]), "out": name(e["sold"]), "wait": name(e["waiting"]), "strong": e["strong"], "passed": e["passed"],
             "index": e["in_index"], "held": e["held"], "paused": e["paused"]} for e in r["log"]]
     return {"params": p, "summary": summary(m, r, p), "dates": [str(d.date()) for d in m.dates[lo:hi]], "lines": {k: np.round(v, 0).tolist() for k, v in lines.items()},
-            "invested": np.round(r["invested"] / r["value"] * 100, 1).tolist(), "trades": trades, "portfolio": portfolio(m, p, r, list(zip(listed, trades))), "fresh": fresh_start(m, p, charges), "log": log, "reasons": REASONS, "notes": notes or {}}
+            "invested": np.round(r["invested"] / r["value"] * 100, 1).tolist(), "trades": trades, "portfolio": portfolio(m, p, r, list(zip(listed, trades))), "fresh": fresh_start(m, p, charges, cfg or load_config()), "log": log, "reasons": REASONS, "notes": notes or {}}
 
 
 def stock_payload(m: Market, p: dict, symbol: str, start: str, end: str | None) -> dict:
@@ -116,7 +118,7 @@ def csv_text(run: dict) -> str:
 
 
 def boot(cfg: dict, m: Market, first: str, folder: str, **more) -> dict:
-    return {"fields": cfg["fields"], "defaults": defaults(cfg), "first": first, "last": day(m, len(m.dates) - 1), "folder": folder, **more}
+    return {"fields": cfg["fields"], "scores": cfg["scores"], "defaults": defaults(cfg), "first": first, "last": day(m, len(m.dates) - 1), "folder": folder, **more}
 
 
 def page(data: dict) -> str:

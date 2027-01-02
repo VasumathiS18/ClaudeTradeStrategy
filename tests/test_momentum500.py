@@ -242,7 +242,7 @@ def test_starting_today_buys_what_the_backtest_would_buy_next_morning(kw):
     k = next(i for i in range(450, 520) if full.dates[i].month != full.dates[i - 1].month)                  # first session of a month
     p = params(**{"charges": "on", "slippage_pct": 0.2, "rsi_min": 55, "from": str(full.dates[k].date()), **kw})
     full.open[k] = full.close[k - 1]
-    f = fresh_start(market({n: v[:k] for n, v in paths.items()}), p, CFG["charges"])
+    f = fresh_start(market({n: v[:k] for n, v in paths.items()}), p, CFG["charges"], CFG)
     r = simulate(full, p, CFG["charges"])
     want = [(full.symbols[t["s"]], t["buys"][0]["shares"]) for t in sorted(r["trades"], key=lambda t: t["rank"]) if t["i_in"] == k]
     assert want and [(x["s"], x["shares"]) for x in f["rows"] if x["state"] == "buy"] == want

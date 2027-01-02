@@ -156,7 +156,8 @@ dialog h3 { font-size: 14px; margin: 14px 0 4px; }
   <section class="card" id="fresh" role="tabpanel" aria-labelledby="t_fresh" hidden>
     <div class="filters"><h2 style="margin: 0">If you started this portfolio now</h2><div class="right"><button type="button" id="freshCsv">Download CSV</button></div></div>
     <p id="freshSay" style="margin-bottom: 10px"></p><p id="freshWarn" class="loss" style="margin-bottom: 10px" hidden></p>
-    <div id="freshList"></div><ul class="facts small quiet" id="freshNote"></ul></section>
+    <div id="freshList"></div>
+    <h2 style="margin-top: 20px">Behind the scores</h2><p id="scoreSay" class="quiet small" style="margin-bottom: 8px"></p><div id="scoreList"></div><ul class="facts small quiet" id="freshNote"></ul></section>
   <section class="card" id="updated" hidden><div class="filters" style="margin: 0"><h2 style="margin: 0" id="updatedHead"></h2><div class="right"><button type="button" id="updatedShut">Close</button></div></div>
     <ul class="facts" id="updatedLines" style="margin-bottom: 0"></ul></section>
   <div id="report" role="tabpanel" aria-labelledby="t_report" hidden>
@@ -432,6 +433,24 @@ function lineChart(w, days, series, o) {
 }
 function openTab(name) {
   for (const t of ["report", "fresh"]) { $("#" + t).hidden = t !== name; $("#t_" + t).setAttribute("aria-selected", t === name); }
+  if (name === "fresh") loadQuality();
+}
+async function loadQuality() {                            // company figures are only asked for when the tab is opened
+  const run = R;
+  if (SAVED || run.quality && !run.quality.error) return;
+  run.quality = {stocks: {}, wait: true};
+  listFresh();
+  try { run.quality = await ask("/api/quality", {stocks: run.fresh.rows.map(x => x.s)}); } catch (e) { run.quality = {stocks: {}, error: e.message}; }
+  if (run === R) listFresh();
+}
+function listScores() {
+  const f = R.fresh, p = R.params, q = R.quality || {stocks: {}}, days = Object.values(q.stocks).map(x => x.day).sort(), one = v => v == null ? "\u2013" : num(v, 1), both = (v, w) => v == null ? "\u2013" : `${num(v)} of ${w}`;
+  const max = BOOT.scores, m = Object.values(max.momentum).map(x => x[2]), k = Object.values(max.quality).map(x => x[2]);
+  $("#scoreSay").textContent = SAVED ? "Quality scores are only in the version on your computer." : q.wait ? "Reading company figures from Dhan. This takes a few seconds." : (q.error ? q.error + " " : "") + (days.length ? `Company figures from Dhan, read on ${dmy(days[0])}.` : "");
+  $("#scoreSay").classList.toggle("loss", !!q.error);
+  fill("#scoreList", table([["Stock"], ["Momentum", "num"], ["Return", "num"], ["RSI", "num"], ["Steadiness", "num"], ["Quality", "num"], ["ROE %", "num"], ["ROCE %", "num"], ["Debt / equity", "num"], ["P/E", "num"], ["Sector", "text2"]],
+    f.rows.map(x => { const c = q.stocks[x.s] || {}; return [x.s, make("b", null, num(x.mom.score)), both(x.mom.parts[0], m[0]), both(x.mom.parts[1], m[1]), both(x.mom.parts[2], m[2]), make("b", null, c.score == null ? "\u2013" : num(c.score)),
+      one(c.roe), one(c.roce), c.debt == null ? "\u2013" : num(c.debt, 2), one(c.pe), [c.sector || "", c.note && make("div", {class: "quiet small"}, c.note)]]; })));
 }
 function listFresh() {
   const f = R.fresh, p = R.params, buys = f.rows.filter(x => x.state === "buy"), old = Math.floor((Date.now() - Date.parse(f.date)) / 864e5);
@@ -441,19 +460,24 @@ function listFresh() {
   $("#freshWarn").textContent = warn.join(" ");
   $("#freshWarn").hidden = !warn.length;
   const state = {buy: make("b", {class: "gain"}, "Buy"), next: make("span", {class: "keep quiet"}, "Next in line"), costly: "Skipped: one share costs more than its part"};
-  fill("#freshList", table([["Rank", "num"], ["Stock"], [""], ["Last close", "num"], ["Shares", "num"], ["Money needed", "num"], [`${p.far_months}-month return`, "num"], ["Three stretches", "num"], ["Weekly RSI", "num"],
+  const q = R.quality || {stocks: {}}, score = s => q.wait ? "…" : q.stocks[s]?.score == null ? "\u2013" : num(q.stocks[s].score);
+  listScores();
+  fill("#freshList", table([["Rank", "num"], ["Stock"], [""], ["Momentum", "num"], ["Quality", "num"], ["Last close", "num"], ["Shares", "num"], ["Money needed", "num"], [`${p.far_months}-month return`, "num"], ["Weekly RSI", "num"],
     p.ma_len && [`From ${p.ma_len}-day average`, "num"]].filter(Boolean),
-    [...f.rows.map(x => [num(x.rank), x.s, state[x.state].cloneNode ? state[x.state].cloneNode(true) : state[x.state], num(x.price, 2), x.shares ? num(x.shares) : "", x.shares ? rs(x.cost) : "", tone(x.ret / 100),
-      x.steps.map(v => pc(v / 100)).join(", "), num(x.rsi, 1), p.ma_len && tone(x.ma / 100)]), ["", make("b", null, "Cash left"), "", "", "", make("b", null, rs(f.cash)), "", "", "", p.ma_len && ""]].map(r => r.filter(x => x !== null && x !== false))));
-  fill("#freshNote", ["This list follows the settings on the left, and always uses the newest prices, whatever the To date.",
+    [...f.rows.map(x => [num(x.rank), x.s, state[x.state].cloneNode ? state[x.state].cloneNode(true) : state[x.state], num(x.mom.score), score(x.s), num(x.price, 2), x.shares ? num(x.shares) : "", x.shares ? rs(x.cost) : "", tone(x.ret / 100),
+      num(x.rsi, 1), p.ma_len && tone(x.ma / 100)]), ["", make("b", null, "Cash left"), "", "", "", "", "", make("b", null, rs(f.cash)), "", "", p.ma_len && ""]].map(r => r.filter(x => x !== null && x !== false))));
+  fill("#freshNote", [`Momentum score: ${BOOT.scores.momentum.return[2]} points for the ${p.far_months}-month return, ${BOOT.scores.momentum.rsi[2]} for weekly RSI and ${BOOT.scores.momentum.weakest_month[2]} for how well the weakest of the three stretches did.`,
+    `Quality score: ${BOOT.scores.quality.roe[2]} points for return on equity (ROE, last four quarters), ${BOOT.scores.quality.roce[2]} for return on capital (ROCE, last full year) and ${BOOT.scores.quality.debt[2]} for low debt. Banks, lenders, insurers and brokers are scored on return on equity only.`,
+    "The scores are for information. They do not change the ranking, the picks or the amounts, and the quality score is not backtested, because Dhan gives only today's figures.",
+    "This list follows the settings on the left, and always uses the newest prices, whatever the To date.",
     "Shares and money are estimates from the last close, with charges and slippage. The next open can be different.",
     "It differs from the portfolio in the backtest, which bought its stocks over the past months and still holds them.",
     "It is the output of a tested rule, not advice. The same rules have fallen by about a third or more in past years."].map(x => make("li", null, x)));
 }
 function saveFresh() {
   const f = R.fresh;
-  saveAs([["Rank", "Stock", "Action", `Close on ${f.date}`, "Ranking-period return %", "Stretch 1 %", "Stretch 2 %", "Stretch 3 %", "Weekly RSI", "Against exit average %", "Last day %", "Shares", "Money needed Rs"],
-    ...f.rows.map(x => [x.rank, x.s, {buy: "Buy", next: "Next in line", costly: "Skipped"}[x.state], x.price, x.ret, ...x.steps, x.rsi, x.ma ?? "", x.day, x.shares, x.cost])].map(r => r.join(",")).join("\r\n"), `start_today_${f.date}.csv`);
+  saveAs([["Rank", "Stock", "Action", `Close on ${f.date}`, "Ranking-period return %", "Stretch 1 %", "Stretch 2 %", "Stretch 3 %", "Weekly RSI", "Against exit average %", "Last day %", "Shares", "Money needed Rs", "Momentum score", "Quality score", "Return on equity %", "Return on capital %", "Debt / equity", "P/E"],
+    ...f.rows.map(x => [x.rank, x.s, {buy: "Buy", next: "Next in line", costly: "Skipped"}[x.state], x.price, x.ret, ...x.steps, x.rsi, x.ma ?? "", x.day, x.shares, x.cost, x.mom.score, ...["score", "roe", "roce", "debt", "pe"].map(k => R.quality?.stocks[x.s]?.[k] ?? "")])].map(r => r.join(",")).join("\r\n"), `start_today_${f.date}.csv`);
 }
 function listHeld() {
   const h = R.portfolio, p = R.params, rest = (name, v) => [make("b", null, name), "", "", "", "", "", make("b", null, rs(v)), h.total ? pc(v / h.total) : "", "", "", ""];
