@@ -154,13 +154,13 @@ def simulate(m: Market, p: dict, charges: dict) -> dict:
             scan = screen(m, p, i - 1)
             entry.update(in_index=scan["in_index"], strong=scan["strong"], passed=len(scan["order"]), top=scan["order"][:30])
             total = cash + sum(h["qty"] * m.last[i - 1, s] for s, h in held.items())
-            for rank, s in enumerate(scan["order"], 1):
-                if len(held) >= p["slots"]:
+            ready = [(k, s) for k, s in enumerate(scan["order"], 1) if s not in held and not np.isnan(m.open[i, s]) and m.member[i, s]]
+            for n_left, (rank, s) in zip(range(len(ready), 0, -1), ready):
+                free = p["slots"] - len(held)
+                if free <= 0:
                     break
                 px = m.open[i, s] * (1 + slip)
-                if s in held or np.isnan(px) or not m.member[i, s]:
-                    continue
-                room = min(total / p["slots"], cash)
+                room = min(total / p["slots"], cash / min(free, n_left))         # short of cash: this month's buys share it equally
                 traded = px / m.factor[i, s]                                    # rupees actually paid per share that day
                 n = int(room / (traded * (1 + (charge(c, 1.0, "buy")))))
                 if n < 1:
@@ -217,5 +217,5 @@ def summary(m: Market, r: dict, p: dict) -> dict:
     up, down = sum(t["net"] for t in done if t["net"] > 0), -sum(t["net"] for t in done if t["net"] <= 0)
     out["trades"] = {"closed": len(done), "open": len(r["trades"]) - len(done), "won": int(sum(t["net"] > 0 for t in done)), "factor": float(up / down) if down else None,
                      "days": float(np.mean([(m.dates[t["i_out"]] - m.dates[t["i_in"]]).days for t in done])) if done else None,
-                     "fees": r["fees"], "invested": float(np.mean(r["invested"] / r["value"]))}
+                     "fees": float(r["fees"]), "invested": float(np.mean(r["invested"] / r["value"]))}
     return out

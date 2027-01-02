@@ -378,7 +378,7 @@ function draw(r) {
     `Prices come from ${BOOT.folder} and run to ${dmy(BOOT.last)}. They are NSE's own daily files, adjusted for splits and bonuses.`,
     "Only stocks that were in the NIFTY 500 on the day are bought, including ones that left the index or stopped trading later.",
     "Decisions use closes up to the last session of the month, and orders fill at the next morning's open. Weekly RSI uses finished weeks only.",
-    "Each new stock gets an equal share of the portfolio's value that day. Stocks already held are not topped up or trimmed.",
+    "Each new stock gets an equal share of the portfolio's value that day, or an equal part of the free cash if that is less. Stocks already held are not topped up or trimmed, so winners grow beyond their share.",
     "Empty places are filled at each rebalance when stocks pass both filters. Otherwise the money waits in cash and earns nothing.",
     "Dividends are left out for the strategy and for both indices. Income tax is not included: profits on shares held under a year are taxed.",
     ...(n.lines || [])].map(x => make("li", null, x)));

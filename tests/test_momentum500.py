@@ -112,6 +112,15 @@ def test_money_adds_up():
     assert all(t["spent"] <= p["capital"] / 12 * 1.5 for t in r["trades"]) and (r["value"] - r["invested"]).min() > -1e-6
 
 
+def test_buys_of_one_month_share_the_cash_equally():
+    turns = np.repeat(np.random.default_rng(3).normal(0, .003, (10, 40)), 52, 0)                  # trends that come and go
+    m = market({f"S{k}": wave(seed=k, slope=turns[:, k] + .0005) for k in range(40)})
+    r = simulate(m, params(rsi_min=55), CFG["charges"])
+    spent = {(t["s"], t["i_in"]): t["spent"] for t in r["trades"]}
+    later = [[spent[s, e["i"]] for s in e["bought"]] for e in r["log"][1:] if len(e["bought"]) > 1]
+    assert later and all(min(x) > 0.9 * max(x) for x in later)
+
+
 def test_split_does_not_change_the_result():
     x = wave(seed=3, slope=0.005, noise=0.004)
     f = np.ones((520, 1))

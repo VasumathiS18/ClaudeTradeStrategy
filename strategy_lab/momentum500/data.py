@@ -78,20 +78,25 @@ def company_keys(px: pd.DataFrame, smap: pd.DataFrame) -> pd.Series:
     return key
 
 
-def spells(folder: Path, by_isin: dict, known: set) -> pd.DataFrame:
+def spells(folder: Path, by_isin: dict) -> pd.DataFrame:
     """key, start, end (first day out; NaT = still in), with the changes made after the dataset's last day."""
     iv = pd.read_csv(folder / "membership" / "intervals_NIFTY500.csv", parse_dates=["start", "end"])
+    new = []                                               # joined after the dataset's last day, still in
     s = iv.rename(columns={"current_symbol": "key"})[["key", "start", "end"]]
     for f in sorted((folder / "membership").glob("changes_NIFTY500_after_*.csv")):
         for c in pd.read_csv(f, parse_dates=["effective_date"]).sort_values("effective_date").itertuples():
             names = [k for k in (by_isin.get(c.isin), c.current_symbol, c.symbol) if isinstance(k, str)]
             if c.action == "add":
-                s.loc[len(s)] = [names[0], c.effective_date, pd.NaT]
+                new.append((names[0], c.effective_date))
                 continue
+            if any(k in names for k, _ in new):
+                raise ValueError(f"{c.symbol} joins and leaves after the dataset's last day: extend spells()")
             row = s[s["key"].isin(names) & s["end"].isna()]
             if len(row) != 1:
                 raise ValueError(f"{c.symbol} leaves on {c.effective_date.date()} but {len(row)} open spells match")
             s.loc[row.index, "end"] = c.effective_date
+    for key, start in new:
+        s.loc[len(s), ["key", "start"]] = [key, start]
     return s
 
 
@@ -105,7 +110,7 @@ def load(cfg: dict) -> Loaded:
     twice = int(px.duplicated(["date", "key"]).sum())
     px = px.drop_duplicates(["date", "key"], keep="last")
     newest = px.drop_duplicates("key", keep="last").set_index("key")["symbol"]                       # ticker shown on the page
-    sp = spells(folder, {**dict(zip(smap["isin"], smap["current_or_last_symbol"])), **dict(zip(px["isin"], px["key"]))}, set(px["key"]))
+    sp = spells(folder, {**dict(zip(smap["isin"], smap["current_or_last_symbol"])), **dict(zip(px["isin"], px["key"]))})
 
     bench = pd.read_parquet(folder / "benchmarks.parquet").pivot(index="date", columns="name", values="close")
     dates = pd.DatetimeIndex(np.sort(px["date"].unique()))
@@ -159,8 +164,9 @@ def factors(cfg: dict, folder: Path, px: pd.DataFrame, dates: pd.DatetimeIndex, 
         if f is None or f == 1:
             continue
         out[:i, j] *= f
-        done.append({"date": str(when.date()), "symbol": symbol, "kind": kind, "purpose": purpose, "factor": f, "gap": opens[0] / (before * f) - 1})
-    table = pd.DataFrame(done, columns=["date", "symbol", "kind", "purpose", "factor", "gap"])
+        done.append({"date": str(when.date()), "symbol": symbol, "kind": kind, "purpose": purpose, "factor": f, "move": opens[0] / before})
+    table = pd.DataFrame(done, columns=["date", "symbol", "kind", "purpose", "factor", "move"])
+    table["gap"] = table["move"] / table.groupby(["date", "symbol"])["factor"].transform("prod") - 1                     # same-day actions count together
     move = pd.DataFrame(grid["close"] * out).ffill().pct_change().to_numpy()
     odd = [(str(dates[i].date()), keys[j], round(float(move[i, j]), 3)) for i, j in zip(*np.where(np.abs(np.nan_to_num(move)) > 0.35))]
     return out, {"actions": table, "odd_moves": odd}
