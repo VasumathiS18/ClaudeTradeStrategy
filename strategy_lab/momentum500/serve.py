@@ -18,6 +18,7 @@ from pathlib import Path
 
 from strategy_lab.momentum500 import check_params, load_config
 from strategy_lab.momentum500.data import load
+from strategy_lab.momentum500.outside import directory
 from strategy_lab.momentum500.portfolios import Refused, answer
 from strategy_lab.momentum500.report import boot, csv_text, page, run_payload, stock_payload
 from strategy_lab.momentum500.scores import company_scores
@@ -54,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
-        if not self.allowed() or self.headers.get_content_type() != "application/json" or size > 20000:
+        if not self.allowed() or self.headers.get_content_type() != "application/json" or size > (15_000_000 if self.path == "/api/portfolios" else 20000):
             return self.reply(400, {"error": "Bad request"})
         if self.path == "/api/update":
             return self.reply(200, self.start_update())
@@ -62,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, self.job)
         if self.path == "/api/quality":
             try:
-                known = set(self.got.market.symbols)
+                known = set(self.got.market.symbols) | set(directory(self.got)["isins"])
                 want = [s for s in json.loads(self.rfile.read(size))["stocks"] if s in known][:60]
             except (KeyError, ValueError, TypeError):
                 return self.reply(400, {"error": "Bad request"})

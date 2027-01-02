@@ -161,8 +161,8 @@ dialog h3 { font-size: 14px; margin: 14px 0 4px; }
     <div id="freshList"></div>
     <h2 style="margin-top: 20px">Behind the scores</h2><p id="scoreSay" class="quiet small" style="margin-bottom: 8px"></p><div id="scoreList"></div><ul class="facts small quiet" id="freshNote"></ul></section>
   <div id="mine" role="tabpanel" aria-labelledby="t_mine" hidden>
-    <section class="card"><div class="filters"><h2 style="margin: 0">My portfolios</h2><div class="right"><button type="button" id="mineNew">New portfolio</button></div></div>
-      <div id="mineList" class="bars" style="margin: 0"></div><div id="mineForm"></div><p id="mineSay" class="loss" role="alert" style="margin-top: 8px" hidden></p></section>
+    <section class="card"><div class="filters"><h2 style="margin: 0">My portfolios</h2><div class="right"><button type="button" id="mineMany">Add many from a file</button><button type="button" id="mineNew">New portfolio</button></div></div>
+      <div id="mineList" class="bars" style="margin: 0"></div><div id="mineForm"></div><datalist id="names"></datalist><p id="mineSay" class="loss" role="alert" style="margin-top: 8px" hidden></p></section>
     <div id="mineView"></div>
   </div>
   <section class="card" id="updated" hidden><div class="filters" style="margin: 0"><h2 style="margin: 0" id="updatedHead"></h2><div class="right"><button type="button" id="updatedShut">Close</button></div></div>
@@ -552,16 +552,16 @@ let M = null, chosen = null;
 const QUALITY = {};                                        // company figures already asked for
 let saving = false, asked = 0;
 async function mine(what) {                                // one change or none, then draw what the server saved
-  const change = what.do !== "show", turn = ++asked, button = change && $(what.do === "trade" ? "#tradeForm .main" : "#mineForm .main");
+  const change = what.do !== "show", turn = ++asked, button = change && $({trade: "#tradeForm .main", import: "#manySave"}[what.do] || "#mineForm .main");
   if (change && saving) return false;                      // a second click while the first is being saved
   if (change) saving = true;
   if (button) { button.disabled = true; button.textContent = "Saving…"; }
   try {
-    const out = await ask("/api/portfolios", {params: R.params, id: chosen, ...what});
+    const out = await ask("/api/portfolios", {params: R.params, id: chosen, names: !$("#names").childElementCount, ...what});
     if (turn !== asked && !change) return false;           // a newer answer is on its way
     M = out;
   } catch (e) {
-    if (button) { button.disabled = false; button.textContent = {trade: "Add", create: "Create"}[what.do] || "Save"; }
+    if (button) { button.disabled = false; button.textContent = {trade: "Add", create: "Create", import: "Add to the portfolio"}[what.do] || "Save"; }
     $("#mineSay").textContent = e.message;
     $("#mineSay").hidden = false;
     $("#mineSay").scrollIntoView({block: "nearest"});
@@ -571,6 +571,7 @@ async function mine(what) {                                // one change or none
   }
   $("#mineSay").hidden = true;
   chosen = M.view?.id ?? null;
+  if (M.symbols) fill("#names", M.symbols.map(s => make("option", {value: s})));
   fill("#mineForm");
   fill("#mineList", M.list.length ? M.list.map(x => make("button", {type: "button", "aria-pressed": String(x.id === chosen), style: "text-align: left", click: () => { chosen = x.id; mine({do: "show"}); }},
     make("div", null, x.name), make("div", {class: "small"}, `${rs(x.total)}, `, cash(x.profit)), x.sell > 0 && make("div", {class: "small loss"}, `${x.sell} to sell`)))
@@ -585,10 +586,65 @@ function boxForm(v) {                                      // v: the portfolio t
   while (M?.list.some(x => x.name.toLowerCase() === `portfolio ${n}`)) n++;
   fill("#mineForm", make("form", {class: "filters", style: "margin: 12px 0 0", submit: e => { e.preventDefault(); mine({do: v ? "edit" : "create", ...given(e.target), id: v?.id}); }},
     field("name", "Name", {maxlength: 40}, v ? v.name : `Portfolio ${n}`), field("money", "Money for it (₹)", {type: "number", min: 1, step: "any"}, v ? v.money : R.params.capital),
-    field("slots", "Most stocks", {type: "number", min: 1, max: 50, style: "width: 90px"}, v ? v.slots : R.params.slots),
+    field("slots", "Most stocks", {type: "number", min: 1, max: 200, style: "width: 90px"}, v ? v.slots : R.params.slots),
     make("button", {class: "main"}, v ? "Save" : "Create"), M?.list.length > 0 && make("button", {type: "button", click: () => fill("#mineForm")}, "Cancel"),
     v && make("button", {type: "button", class: "loss", click: () => confirm(`Delete ${v.name} and its ${v.trades.length} saved trades?`) && mine({do: "delete", id: v.id})}, "Delete portfolio")));
   $("#mineForm input").select();
+}
+/* many trades from a file: read, check, show, and save only when the button is pressed */
+function manyForm() {
+  const target = make("select", {name: "id"}, make("option", {value: ""}, "A new portfolio"), (M?.list || []).map(x => make("option", {value: x.id}, x.name)));
+  const file = make("input", {type: "file", name: "file", accept: ".csv,.xlsx,.xlsm,.txt,.tsv", required: true, style: "width: 260px"});
+  let n = (M?.list.length || 0) + 1;
+  while (M?.list.some(x => x.name.toLowerCase() === `portfolio ${n}`)) n++;
+  const fresh = make("span", {style: "display: contents"}, field("name", "Name", {maxlength: 40}, `Portfolio ${n}`), field("money", "Money for it (₹)", {type: "number", min: 1, step: "any", required: false, placeholder: "What you put in"}),
+    field("slots", "Most stocks", {type: "number", min: 1, max: 200, required: false, placeholder: "As many as held"}));
+  target.addEventListener("change", () => { fresh.hidden = !!target.value; fill("#manyList"); for (const x of fresh.querySelectorAll("input")) x.disabled = !!target.value; });
+  file.addEventListener("change", () => fill("#manyList"));
+  fill("#mineForm", make("div", {style: "margin-top: 14px"},
+    make("h2", null, "Add many buys and sales from a file"),
+    make("p", {style: "margin-bottom: 8px"}, "Use a CSV or Excel (.xlsx) file with one row for each buy or sale. Several buys of one stock go on separate rows. Nothing is saved until you have seen the check."),
+    table([["Column"], ["What to put in it", "text2"], ["Example"]], [["Symbol", "NSE symbol. The full company name often works too", "TATAPOWER"], ["ISIN", "Optional, but it finds the right stock most surely", "INE245A01021"], ["Date", "The day you traded", "15-03-2024"],
+      ["Buy or sell", "Buy or Sell", "Buy"], ["Shares", "The number you traded that day. Leave out bonus and split shares: the page adds them", "50"], ["Price", "Price per share that day", "381.50"]]),
+    make("p", {class: "small", style: "margin: 8px 0"}, make("button", {type: "button", class: "text", click: () => saveAs("Symbol,ISIN,Date,Buy or sell,Shares,Price\r\n", "my_stocks_template.csv")}, "Download an empty template"), ". A trade list from your broker with these columns works too."),
+    make("form", {id: "manyForm", class: "filters", style: "margin: 0", submit: e => { e.preventDefault(); checkFile({}); }}, make("label", null, "Add to", target), fresh, make("label", null, "File", file),
+      make("button", {class: "main"}, "Check the file"), make("button", {type: "button", click: () => fill("#mineForm")}, "Cancel")), make("div", {id: "manyList"})));
+}
+async function checkFile(fixes) {
+  const form = $("#manyForm"), button = form.querySelector(".main"), file = form.file.files[0], bad = text => { $("#mineSay").textContent = text; $("#mineSay").hidden = !text; };
+  bad("");
+  if (file.size > 10e6) return bad("The file is larger than 10 MB. Keep only the rows with your trades.");
+  button.disabled = true;
+  button.textContent = "Checking…";
+  try {
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1] || ""); r.onerror = () => no(new Error("The file could not be opened. Close it in Excel and try again.")); r.readAsDataURL(file); });
+    drawCheck(await ask("/api/portfolios", {params: R.params, do: "preview", id: form.id.value || null, filename: file.name, file: data, fixes}), fixes);
+  } catch (e) { fill("#manyList"); bad(e.message); } finally { button.disabled = false; button.textContent = "Check the file"; }
+}
+function drawCheck(c, fixes) {
+  const of = s => c.rows.filter(x => x.state === s), good = [...of("ok"), ...of("look")], unknown = of("unknown"), wrong = [...of("bad"), ...unknown, ...of("look"), ...of("twice")], many = (n, one) => `${num(n)} ${one}${n === 1 ? "" : "s"}`;
+  const names = [...new Set([...unknown.map(x => x.given), ...Object.keys(fixes)])], cols = [["Row", "num"], ["Stock"], ["Date", "keep"], ["What"], ["Shares", "num"], ["Price", "num"], ["Result", "text2"]];
+  const label = {ok: "Will be added", look: "Will be added, please check", twice: "Left out", bad: "Left out, needs correcting", unknown: "Left out unless you tick the box"};
+  const line = x => [num(x.n), x.s === x.given.toUpperCase() ? x.s : [x.s, make("div", {class: "quiet small"}, x.given)], x.date ? dmy(x.date) : "", {buy: "Buy", sell: "Sell"}[x.side] || "", x.shares == null ? "" : num(x.shares), x.price == null ? "" : num(x.price, 2),
+    [make("b", {class: x.state === "bad" || x.state === "unknown" ? "loss" : ""}, label[x.state]), x.say && make("div", {class: "small"}, x.say)]];
+  const free = make("input", {type: "checkbox", style: "width: auto; min-height: 0", change: () => count()}), save = make("button", {type: "button", class: "main", id: "manySave", click: () => {
+    const form = $("#manyForm"), rows = [...good, ...(free.checked ? unknown : [])].map(x => ({s: x.s, date: x.date, side: x.side, shares: x.shares, price: x.price, free: x.state === "unknown"}));
+    mine({do: "import", rows, id: form.id.value || null, name: form.name.value, money: form.money.value, slots: form.slots.value});
+  }}, "Add to the portfolio"), total = make("b");
+  const count = () => { const n = good.length + (free.checked ? unknown.length : 0); save.disabled = !n; total.textContent = `${many(n, "trade")} will be added, ${num(c.rows.length - n)} left out.`; };
+  const inputs = names.map(x => [x, Object.assign(make("input", {list: "names", "aria-label": `NSE symbol for ${x}`, style: "min-height: 30px"}), {value: fixes[x] || ""})]);
+  fill("#manyList", make("h2", {style: "margin-top: 16px"}, "Check before saving"),
+    make("p", null, `${many(c.rows.length, "row")} read, ${many(c.stocks, "stock")} recognised. `, total),
+    c.notes.map(x => make("p", {class: "small"}, x)),
+    c.outside.length > 0 && make("p", {class: "small"}, `Not in the NIFTY 500 now: ${c.outside.join(", ")}. They get profit, scores and the exit check, but your rules were tested only on NIFTY 500 stocks.`),
+    names.length > 0 && make("div", {style: "margin: 12px 0"}, make("h3", {style: "margin: 0 0 4px"}, "Stocks that were not recognised"),
+      make("p", {class: "small", style: "margin-bottom: 6px"}, "Type the NSE symbol and check again. Shares traded only on BSE, or on NSE's small-company (SME) board, have no prices here."),
+      table([["In your file"], ["NSE symbol"]], inputs), make("button", {type: "button", style: "margin-top: 8px", click: () => checkFile(Object.fromEntries(inputs.map(([k, x]) => [k, x.value.trim()]).filter(x => x[1])))}, "Check again"),
+      unknown.length > 0 && make("label", {style: "display: block; margin-top: 8px"}, free, ` Add these ${many(unknown.length, "trade")} anyway, counted at what you paid, with no exit check`)),
+    wrong.length > 0 && [make("h3", {style: "margin: 12px 0 4px"}, "Rows to look at"), make("div", {class: "scrolly", style: "max-height: 50vh"}, table(cols, wrong.map(line)))],
+    of("ok").length > 0 && make("details", null, make("summary", null, `${many(of("ok").length, "row")} with no problem`), make("div", {class: "scrolly", style: "max-height: 50vh"}, table(cols, of("ok").map(line)))),
+    make("div", {style: "margin-top: 12px"}, save));
+  count();
 }
 const score = s => make("span", {"data-q": s}, "…");
 let reading = false;
@@ -625,13 +681,14 @@ function tradeForm(side, x = {}) {
 function drawBox(v) {
   const p = R.params, b = v.plan, old = Math.floor((Date.now() - Date.parse(v.date)) / 864e5), monthName = d => `${month(d)} ${d.slice(0, 4)}`;
   const tile = (name, value, sub, cls) => make("div", null, make("span", {class: "quiet"}, name), make("b", {class: cls}, value), make("span", {class: "quiet small"}, sub));
-  const link = (text, click) => make("button", {type: "button", class: "text", click}, text), card = (...kids) => make("section", {class: "card"}, ...kids);
+  const link = (text, click) => make("button", {type: "button", class: "text keep", click}, text), card = (...kids) => make("section", {class: "card"}, ...kids);
   const rule = `weekly RSI below ${p.rsi_exit}${p.ma_len ? ` and price below the ${p.ma_len}-day average` : ""}`;
-  const reason = x => `RSI ${num(x.rsi, 1)}${x.ma == null ? "" : `, close ${num(x.close, 2)} against an average of ${num(x.ma, 2)}`}`;
-  const state = x => x.now ? make("b", {class: "loss"}, x.now) : x.rsi == null ? "No prices" : x.low && x.under ? make("b", {class: "loss"}, "Exit rule met") : x.low ? `RSI below ${p.rsi_exit} only` : x.under && p.ma_len ? "Below average only" : "Hold";
-  const moves = [...b.sell.map(x => [make("b", {class: "loss"}, "Sell"), x.s, num(x.shares), rs(x.value), reason(x), link("Enter the sale", () => tradeForm("sell", {s: x.s, shares: x.shares}))]),
-    ...b.wait.map(x => [make("b", null, "Waiting"), x.s, num(x.shares), rs(x.value), `${reason(x)}. Due for sale, but only ${p.max_exits} can be sold a month and weaker stocks go first. Checked again next month.`, ""]),
-    ...b.done.map(s => [make("span", {class: "quiet"}, "Sold"), s, "", "", "Met the exit rule at this check, and you have sold it.", ""])];
+  const reason = x => `Weekly RSI was ${num(x.rsi, 1)}, below ${p.rsi_exit}${x.ma == null ? "" : `, and the price ${num(x.close, 2)} was below its ${p.ma_len}-day average of ${num(x.ma, 2)}`}.`;
+  const mark = x => x.outside ? [x.s, make("div", {class: "quiet small keep"}, "Outside NIFTY 500")] : x.s, points = x => x.mom == null ? "\u2013" : num(x.mom), swap = x => x.to ? [make("b", null, x.to.s), make("div", {class: "quiet small"}, `Rank ${x.to.rank}`)] : "None passes now";
+  const state = x => x.now ? make("b", {class: "loss"}, x.now) : x.rsi == null ? "No check possible" : x.low && x.under ? make("b", {class: "loss"}, "Exit rule met") : x.low ? `RSI below ${p.rsi_exit} only` : x.under && p.ma_len ? "Below average only" : "Hold";
+  const moves = [...b.sell.map(x => [make("b", {class: "loss"}, "Sell"), mark(x), points(x), score(x.s), num(x.shares), rs(x.value), reason(x), swap(x), link("Enter the sale", () => tradeForm("sell", {s: x.s, shares: x.shares}))]),
+    ...b.wait.map(x => [make("b", null, "Waiting"), mark(x), points(x), score(x.s), num(x.shares), rs(x.value), reason(x), swap(x), ""]),
+    ...b.done.map(s => [make("span", {class: "quiet"}, "Sold"), s, "", "", "", "", "Met the exit rule at this check, and you have sold it.", "", ""])];
   const urgent = v.rows.filter(x => x.now), buying = b.places > 0 && !b.paused && b.buy.length > 0;
   fill("#mineView",
     old > 4 && make("p", {class: "loss"}, `These prices are ${old} days old. Press Update prices before you decide anything.`),
@@ -645,10 +702,11 @@ function drawBox(v) {
       make("p", {style: "margin-bottom: 8px"}, b.due ? `Judged on the last close of the month, ${dmy(b.date)}. The next check is at the start of ${monthName(b.next)}.`
         : `Judged on the newest close, ${dmy(b.date)}, so it can still change. Your rules act only at the start of ${monthName(b.next)}.`),
       urgent.length > 0 && make("p", {class: "loss", style: "margin-bottom: 8px"}, urgent.map(x => `${x.s}: ${x.now}.`).join(" ")),
-      moves.length ? table([["What"], ["Stock"], ["Shares", "num"], ["Value now", "num"], ["Why", "text2"], [""]], moves) : make("p", null, `Nothing to sell: no stock had ${rule}.`),
+      moves.length ? [b.wait.length > 0 && make("p", {style: "margin-bottom: 8px"}, `${b.sell.length + b.wait.length} stocks meet your exit rule. Only ${p.max_exits} can be sold a month, lowest RSI first, so ${b.wait.length} ${b.wait.length === 1 ? "waits" : "wait"} and will be checked again next month.`),
+        table([["What"], ["Stock"], ["Momentum", "num"], ["Quality", "num"], ["Shares", "num"], ["Value now", "num"], ["Why", "text2"], ["Could replace it"], [""]], moves)] : make("p", null, `Nothing to sell: no stock had ${rule}.`),
       b.late.length > 0 && make("p", {class: "quiet small", style: "margin-top: 8px"}, `Bought after this check, so first judged at the next one: ${b.late.join(", ")}.`)),
     card(make("h2", null, v.trades.length ? "Top-ranked stocks for the free places" : "Top-ranked stocks to choose from"),
-      b.paused ? make("p", null, `Your weak-market setting says do not buy now: NIFTY 50 was below its ${p.pause_len}-day average.`) : b.places < 1 ? make("p", null, "No free place, so nothing to buy.")
+      b.paused ? make("p", null, `Your weak-market setting says do not buy now: NIFTY 50 was below its ${p.pause_len}-day average.`) : b.places < 1 ? make("p", null, v.rows.length > v.slots ? `You hold ${v.rows.length} stocks and the most is set to ${v.slots}, so your rules buy nothing. Raise it under Change name, money or stocks.` : "No free place, so nothing to buy.")
         : !b.buy.length ? make("p", null, "No stock passes both filters, so the money stays in cash.") : [
           make("p", {style: "margin-bottom: 8px"}, `${b.places} free ${b.places === 1 ? "place" : "places"} and about ${rs(Math.max(b.money, 0))} to spend${b.sell.length ? ", sales included" : ""}. Ranked on the close of ${dmy(b.date)}. The first ${Math.min(b.places, b.buy.length)} are what your rules would buy; the rest come next if you prefer another.`),
           table([["Rank", "num"], ["Stock"], ["Momentum", "num"], ["Quality", "num"], [`${p.far_months}-month return`, "num"], ["Weekly RSI", "num"], ["Last close", "num"], ["Shares", "num"], ["Money needed", "num"], [""]],
@@ -657,20 +715,20 @@ function drawBox(v) {
       make("form", {id: "tradeForm", class: "filters", style: "margin: 0", submit: e => { e.preventDefault(); mine({do: "trade", ...given(e.target)}); }},
         make("label", null, "What", make("select", {name: "side", style: "min-width: 90px"}, make("option", {value: "buy"}, "Bought"), make("option", {value: "sell"}, "Sold"))),
         field("s", "Stock (NSE symbol)", {list: "names"}), field("date", "Date", {type: "date", max: M.today}, M.day), field("shares", "Shares", {type: "number", min: 1, step: 1}), field("price", "Price per share (₹)", {type: "number", min: 0.01, step: "any"}),
-        make("button", {class: "main"}, "Add"), make("datalist", {id: "names"}, M.symbols.map(s => make("option", {value: s}))))),
+        make("button", {class: "main"}, "Add"))),
     v.rows.length > 0 && card(make("div", {class: "filters"}, make("h2", {style: "margin: 0"}, "What you hold"), make("div", {class: "right"}, make("button", {type: "button", click: () => saveMine(v)}, "Download CSV"))),
-      table([["Stock"], ["Since", "keep"], ["Shares", "num"], ["Average buy", "num"], ["Price now", "num"], ["Value now", "num"], ["Profit", "num"], ["Quality", "num"], ["Weekly RSI", "num"], ["Exit check now", "text2"], [""]],
-        v.rows.map(x => [x.s, dmy(x.since), num(x.shares), num(x.avg, 2), num(x.price, 2), rs(x.value), [cash(x.profit), make("div", {class: "small"}, tone(x.profit / x.cost))], score(x.s), x.rsi == null ? "" : num(x.rsi, 1),
-          [state(x), ...x.notes.map(n => make("div", {class: "quiet small"}, n))], link("Sell", () => tradeForm("sell", {s: x.s, shares: x.shares}))])),
+      table([["Stock"], ["Shares", "num"], ["Average buy", "num"], ["Price now", "num"], ["Value now", "num"], ["Profit", "num"], ["Momentum", "num"], ["Quality", "num"], ["Weekly RSI", "num"], ["Exit check now"]],
+        v.rows.map(x => [[x.s, make("div", {class: "quiet small keep"}, `Since ${dmy(x.since)}`), x.outside && make("div", {class: "quiet small keep"}, "Outside NIFTY 500")].filter(Boolean), num(x.shares), num(x.avg, 2), num(x.price, 2), rs(x.value), [cash(x.profit), make("div", {class: "small"}, tone(x.profit / x.cost))], points(x), score(x.s), x.rsi == null ? "" : num(x.rsi, 1),
+          [state(x), ...x.notes.map(n => make("div", {class: "quiet small"}, n)), make("div", {class: "small"}, link("Enter a sale", () => tradeForm("sell", {s: x.s, shares: x.shares})))]])),
       make("p", {class: "quiet small", style: "margin-top: 8px"}, `The exit check here uses the newest close. Your rules sell only at the monthly rebalance, at most ${p.max_exits} a month: ${rule}.`)),
-    v.months.length > 0 && card(make("h2", null, "Month by month"), table([["Up to", "keep"], ["Stocks worth", "num"], ["Profit in the month", "num"], ["Return", "num"], ["NIFTY 500", "num"], ["Profit so far", "num"]],
-      v.months.map(x => [dmy(x.to), rs(x.stocks), cash(x.profit), x.ret == null ? "" : tone(x.ret / 100), x.index == null ? "" : tone(x.index / 100), cash(x.all)])),
+    v.months.length > 0 && card(make("h2", null, "Month by month"), make("div", {class: "scrolly"}, table([["Up to", "keep"], ["Stocks worth", "num"], ["Profit in the month", "num"], ["Return", "num"], ["NIFTY 500", "num"], ["Profit so far", "num"]],
+      v.months.map(x => [dmy(x.to), rs(x.stocks), cash(x.profit), x.ret == null ? "" : tone(x.ret / 100), x.index == null ? "" : tone(x.index / 100), cash(x.all)]))),
       make("p", {class: "quiet small", style: "margin-top: 8px"}, "Return is the month's profit against the portfolio's money, with unused cash included. The first month starts at your first buy.")),
-    v.trades.length > 0 && card(make("h2", null, "Buys and sales you entered"), table([["Date", "keep"], ["What"], ["Stock"], ["Shares", "num"], ["Price", "num"], ["Amount", "num"], [""], [""]],
+    v.trades.length > 0 && card(make("h2", null, "Buys and sales you entered"), make("div", {class: "scrolly"}, table([["Date", "keep"], ["What"], ["Stock"], ["Shares", "num"], ["Price", "num"], ["Amount", "num"], [""], [""]],
       v.trades.map(t => [dmy(t.date), t.side === "buy" ? "Bought" : "Sold", t.s, num(t.shares), num(t.price, 2), rs(t.shares * t.price), t.note && make("span", {class: "loss small"}, t.note),
-        link("Remove", () => confirm(`Remove this entry for ${t.s}?`) && mine({do: "untrade", trade: t.id}))]))),
-    make("ul", {class: "small quiet", style: "margin: 0"}, [make("span", {id: "mineScores"}), "Profit is before brokerage charges, taxes and dividends.", "The rebalance follows the settings on the left. Changing them for a test changes what is shown here too.",
-      `Saved only on this computer, in ${M.file}.`].map(x => make("li", null, x))));
+        link("Remove", () => confirm(`Remove this entry for ${t.s}?`) && mine({do: "untrade", trade: t.id}))])))),
+    make("ul", {class: "small quiet", style: "margin: 0"}, [make("span", {id: "mineScores"}), "Profit is before brokerage charges, taxes and dividends.", v.rows.some(x => x.outside) && "Your rules were tested only on NIFTY 500 stocks. For the others, take the exit check as a hint.", "The rebalance follows the settings on the left. Changing them for a test changes what is shown here too.",
+      `Saved only on this computer, in ${M.file}.`].filter(Boolean).map(x => make("li", null, x))));
   fillScores();
 }
 function saveMine(v) {
@@ -729,6 +787,7 @@ $("#t_fresh").addEventListener("click", () => openTab("fresh"));
 $("#t_mine").addEventListener("click", () => openTab("mine"));
 $("#t_mine").hidden = SAVED;                               // real portfolios never go into a saved copy
 $("#mineNew").addEventListener("click", () => boxForm());
+$("#mineMany").addEventListener("click", () => manyForm());
 $("#shut").addEventListener("click", () => $("#viewer").close());
 if (SAVED) {
   for (const x of document.querySelectorAll("#form input, #form select, #form button")) x.disabled = true;
