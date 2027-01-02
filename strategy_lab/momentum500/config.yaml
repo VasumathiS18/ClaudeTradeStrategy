@@ -5,6 +5,22 @@ data:
   # Actions missing from NSE's list: date, latest ticker, factor for earlier prices, why
   manual_factors:
     - ["2026-10-19", CCAVENUE, 10, "Looks like a 10-to-1 consolidation: new ISIN, previous close 138.30 against a last close of 13.83"]
+    - ["2015-06-12", MASTEK, 0.3424, "Demerger filed as Scheme Of Arrangement: last close 438.05, ex-date open 150"]
+    - ["2015-11-19", JSL, 0.3727, "Demerger filed as Scheme Of Arrangement: last close 56.35, ex-date open 21"]
+    - ["2016-01-20", ABIRLANUVO, 0.4812, "Demerger filed as Scheme Of Arrangement: last close 2065.55, ex-date open 994"]
+    - ["2016-01-27", MFSL, 0.7040, "Demerger filed as Scheme Of Arrangement: last close 471.6, ex-date open 332"]
+    - ["2016-03-15", CGPOWER, 0.3413, "Demerger filed as Scheme Of Arrangement: last close 155.3, ex-date open 53"]
+    - ["2016-05-11", FEL, 0.1324, "Demerger filed as Scheme Of Arrangement: last close 151.05, ex-date open 20"]
+    - ["2016-06-15", STLTECH, 0.8046, "Demerger filed as Scheme Of Arrangement: last close 91.85, ex-date open 73.9"]
+    - ["2016-08-26", TCI, 0.5435, "Demerger filed as Scheme Of Arrangement: last close 368, ex-date open 200"]
+    - ["2017-07-19", GRASIM, 0.8182, "Demerger filed as Scheme Of Arrangement: last close 1307.8, ex-date open 1070.05"]
+    - ["2017-09-05", RELCAPITAL, 0.8403, "Demerger filed as Scheme Of Arrangement: last close 818.8, ex-date open 688"]
+    - ["2018-09-06", ADANIENT, 0.7111, "Demerger filed as Scheme Of Arrangement: last close 210.95, ex-date open 150"]
+    - ["2018-10-30", CESC, 0.7789, "Demerger filed as Scheme Of Arrangement: last close 864, ex-date open 673"]
+    - ["2019-01-24", BSOFT, 0.6231, "Demerger filed as Scheme Of Arrangement: last close 216.65, ex-date open 135"]
+    - ["2019-05-30", IIFL, 0.5029, "Demerger filed as Scheme Of Arrangement: last close 417.45, ex-date open 209.95"]
+    - ["2015-06-03", ADANIENT, 0.1723, "Demerger filed as Scheme Of Arrangement: last close 637, ex-date close 109.75 (the open missed most of the drop)"]
+    - ["2017-05-25", SINTEX, 0.2483, "Demerger filed as Scheme Of Arrangement: last close 104.1, ex-date close 25.85 (the open missed most of the drop)"]
 
 # Every parameter, once: its default is the user's rule, and the page builds its form from this list.
 # `optional: true` means the field may be empty (null = rule off).
