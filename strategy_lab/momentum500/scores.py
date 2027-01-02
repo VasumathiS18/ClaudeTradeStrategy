@@ -32,7 +32,7 @@ def momentum(cfg: dict, p: dict, ret: float, rsi: float, steps: list[float]) -> 
 
 
 def quality(cfg: dict, d: dict) -> dict:
-    """d: PE, PB, ROCE, DEBT, BOOK, SECTOR. Return on equity = PB / PE, which is the last four quarters' profit on the newest equity:
+    """d: PE, PB, ROE, ROCE, DEBT, BOOK, SECTOR. Return on equity = PB / PE, which is the last four quarters' profit on the newest equity:
     Dhan's own ROE is that of the last full year, before any newer share issue."""
     c, lender = cfg["scores"]["quality"], d["SECTOR"] == "Financial Services"
     out = {"score": None, "parts": None, "roe": None, "roce": d["ROCE"], "debt": None if lender else d["DEBT"], "pe": d["PE"] if (d["PE"] or 0) > 0 else None,
@@ -42,12 +42,15 @@ def quality(cfg: dict, d: dict) -> dict:
     if not d["PE"] or not d["PB"]:
         return {**out, "note": "No profit figures"}
     out["roe"] = round(d["PB"] / d["PE"] * 100, 1)
+    year = d.get("ROE")
+    if year and out["roe"] > 0 and not 2 / 3 < out["roe"] / year < 1.5:
+        out["note"] = f"ROE was {year:g}% in the last full year, so profit or equity has changed a lot since. ROCE and debt may be out of date"
     if lender:                                             # debt is a lender's raw material, and return on capital means little for it
         return {**out, "roce": None, "score": round(points(c["roe"], out["roe"]) / c["roe"][2] * 100), "note": "Financial company: return on equity only"}
     if d["ROCE"] is None or d["DEBT"] is None:
         return {**out, "note": "Some figures are missing"}
-    parts = [points(c["roe"], out["roe"]), points(c["roce"], d["ROCE"]), points(c["debt"], d["DEBT"])]
-    return {**out, "score": round(sum(parts)), "parts": [round(x) for x in parts], "note": "Making a loss" if out["roe"] < 0 else ""}
+    parts = [points(c["roe"], out["roe"]), points(c["roce"], d["ROCE"]), 0.0 if out["roe"] < 0 else points(c["debt"], d["DEBT"])]                       # low debt is no merit while it burns its own money
+    return {**out, "score": round(sum(parts)), "parts": [round(x) for x in parts], "note": "Making a loss" if out["roe"] < 0 else out["note"]}
 
 
 def dhan_get(symbols: list[str], ids: dict):
@@ -74,14 +77,16 @@ def dhan_get(symbols: list[str], ids: dict):
         except requests.RequestException:                  # the original error is dropped: it can carry the request
             raise ConnectionError("Dhan could not be reached. Check the internet connection.") from None
         if r.status_code in (401, 403):
-            raise RuntimeError("Your Dhan login has expired. Renew it, close the black window and open start_momentum.cmd again.")
+            raise RuntimeError("Your Dhan login has expired. Run the \"Dhan Token Refresh\" task in Windows Task Scheduler, then close the black window and open start_momentum.cmd again.")
         if r.status_code == 429:
             raise RuntimeError("Dhan asked for fewer requests. Try again in a few minutes.")
         if r.status_code == 200:
             x = r.json().get("data") or {}
             co, ra = x.get("CO") or {}, x.get("RATIOS") or {}
-            yield s, {"PE": ra.get("PE_RATIO"), "PB": ra.get("PB_RATIO"), "ROCE": ra.get("ROCE"), "DEBT": ra.get("DEBT_TO_EQUITY"), "BOOK": co.get("BOOK_VALUE"),
+            yield s, {"PE": ra.get("PE_RATIO"), "PB": ra.get("PB_RATIO"), "ROE": ra.get("ROE"), "ROCE": ra.get("ROCE"), "DEBT": ra.get("DEBT_TO_EQUITY"), "BOOK": co.get("BOOK_VALUE"),
                       "SECTOR": co.get("SECTOR")}
+        elif r.status_code >= 500:
+            raise ConnectionError("Dhan's company figures are not available right now. Try again later.")
         time.sleep(0.4)
 
 
@@ -90,7 +95,7 @@ def company_scores(cfg: dict, folder: Path, symbols: list[str], get=dhan_get, to
     now, f, error = str(today or date.today()), Path(folder) / "company_info.json", None
     with busy:
         saved = json.loads(f.read_text()) if f.exists() else {"ids": {}, "stocks": {}}
-        want = [s for s in symbols if saved["stocks"].get(s, {}).get("day") != now]
+        want = [s for s in symbols if saved["stocks"].get(s, {}).get("day") != now or "ROE" not in saved["stocks"][s]]
         try:
             for s, d in get(want, saved["ids"]) if want else ():
                 saved["stocks"][s] = {**d, "day": now}

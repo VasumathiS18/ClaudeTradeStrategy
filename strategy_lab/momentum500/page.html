@@ -446,9 +446,9 @@ async function loadQuality() {                            // company figures are
 function listScores() {
   const f = R.fresh, p = R.params, q = R.quality || {stocks: {}}, days = Object.values(q.stocks).map(x => x.day).sort(), one = v => v == null ? "\u2013" : num(v, 1), both = (v, w) => v == null ? "\u2013" : `${num(v)} of ${w}`;
   const max = BOOT.scores, m = Object.values(max.momentum).map(x => x[2]), k = Object.values(max.quality).map(x => x[2]);
-  $("#scoreSay").textContent = SAVED ? "Quality scores are only in the version on your computer." : q.wait ? "Reading company figures from Dhan. This takes a few seconds." : (q.error ? q.error + " " : "") + (days.length ? `Company figures from Dhan, read on ${dmy(days[0])}.` : "");
+  $("#scoreSay").textContent = SAVED ? "Quality scores are only in the version on your computer." : q.wait ? "Reading company figures from Dhan. This can take half a minute the first time." : (q.error ? q.error + " " : "") + (days.length ? `Company figures from Dhan, read on ${dmy(days[0])}.` : "");
   $("#scoreSay").classList.toggle("loss", !!q.error);
-  fill("#scoreList", table([["Stock"], ["Momentum", "num"], ["Return", "num"], ["RSI", "num"], ["Steadiness", "num"], ["Quality", "num"], ["ROE %", "num"], ["ROCE %", "num"], ["Debt / equity", "num"], ["P/E", "num"], ["Sector", "text2"]],
+  fill("#scoreList", table([["Stock"], ["Momentum", "num"], ["Return", "num"], ["RSI", "num"], ["Weakest stretch", "num"], ["Quality", "num"], ["ROE %", "num"], ["ROCE %", "num"], ["Debt / equity", "num"], ["P/E", "num"], ["Sector", "text2"]],
     f.rows.map(x => { const c = q.stocks[x.s] || {}; return [x.s, make("b", null, num(x.mom.score)), both(x.mom.parts[0], m[0]), both(x.mom.parts[1], m[1]), both(x.mom.parts[2], m[2]), make("b", null, c.score == null ? "\u2013" : num(c.score)),
       one(c.roe), one(c.roce), c.debt == null ? "\u2013" : num(c.debt, 2), one(c.pe), [c.sector || "", c.note && make("div", {class: "quiet small"}, c.note)]]; })));
 }
@@ -460,14 +460,15 @@ function listFresh() {
   $("#freshWarn").textContent = warn.join(" ");
   $("#freshWarn").hidden = !warn.length;
   const state = {buy: make("b", {class: "gain"}, "Buy"), next: make("span", {class: "keep quiet"}, "Next in line"), costly: "Skipped: one share costs more than its part"};
-  const q = R.quality || {stocks: {}}, score = s => q.wait ? "…" : q.stocks[s]?.score == null ? "\u2013" : num(q.stocks[s].score);
+  const q = R.quality || {stocks: {}}, score = s => q.wait ? "…" : q.stocks[s]?.score == null ? "\u2013" : num(q.stocks[s].score) + (q.stocks[s].note ? "*" : "");
   listScores();
   fill("#freshList", table([["Rank", "num"], ["Stock"], [""], ["Momentum", "num"], ["Quality", "num"], ["Last close", "num"], ["Shares", "num"], ["Money needed", "num"], [`${p.far_months}-month return`, "num"], ["Weekly RSI", "num"],
     p.ma_len && [`From ${p.ma_len}-day average`, "num"]].filter(Boolean),
     [...f.rows.map(x => [num(x.rank), x.s, state[x.state].cloneNode ? state[x.state].cloneNode(true) : state[x.state], num(x.mom.score), score(x.s), num(x.price, 2), x.shares ? num(x.shares) : "", x.shares ? rs(x.cost) : "", tone(x.ret / 100),
       num(x.rsi, 1), p.ma_len && tone(x.ma / 100)]), ["", make("b", null, "Cash left"), "", "", "", "", "", make("b", null, rs(f.cash)), "", "", p.ma_len && ""]].map(r => r.filter(x => x !== null && x !== false))));
   fill("#freshNote", [`Momentum score: ${BOOT.scores.momentum.return[2]} points for the ${p.far_months}-month return, ${BOOT.scores.momentum.rsi[2]} for weekly RSI and ${BOOT.scores.momentum.weakest_month[2]} for how well the weakest of the three stretches did.`,
-    `Quality score: ${BOOT.scores.quality.roe[2]} points for return on equity (ROE, last four quarters), ${BOOT.scores.quality.roce[2]} for return on capital (ROCE, last full year) and ${BOOT.scores.quality.debt[2]} for low debt. Banks, lenders, insurers and brokers are scored on return on equity only.`,
+    `Quality score: ${BOOT.scores.quality.roe[2]} points for return on equity (ROE, last four quarters), ${BOOT.scores.quality.roce[2]} for return on capital (ROCE, last full year) and ${BOOT.scores.quality.debt[2]} for low debt. Banks, lenders, insurers and brokers are scored on return on equity only. A company making a loss gets no points for low debt. * means: see the note under Behind the scores.`,
+    "High quality does not mean a low price: look at the P/E too.",
     "The scores are for information. They do not change the ranking, the picks or the amounts, and the quality score is not backtested, because Dhan gives only today's figures.",
     "This list follows the settings on the left, and always uses the newest prices, whatever the To date.",
     "Shares and money are estimates from the last close, with charges and slippage. The next open can be different.",

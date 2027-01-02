@@ -6,7 +6,7 @@ from strategy_lab.momentum500.scores import company_scores, momentum, points, qu
 
 CFG = load_config()
 P = defaults(CFG)
-DIVIS = {"PE": 103.3, "PB": 19.3, "ROCE": 18.96, "DEBT": 0, "BOOK": 677.94, "SECTOR": "Healthcare"}
+DIVIS = {"PE": 103.3, "PB": 19.3, "ROE": 15.32, "ROCE": 18.96, "DEBT": 0, "BOOK": 677.94, "SECTOR": "Healthcare"}
 
 
 def test_points_are_in_proportion_and_capped():
@@ -26,7 +26,12 @@ def test_momentum_prefers_a_steady_rise():
 def test_quality_by_hand():
     q = quality(CFG, DIVIS)
     assert q["roe"] == 18.7 and q["parts"] == [37, 28, 30] and q["score"] == 96
-    assert quality(CFG, {**DIVIS, "PE": -40, "ROCE": -7})["score"] == 30 and quality(CFG, {**DIVIS, "PE": -40})["note"] == "Making a loss"
+    assert quality(CFG, {**DIVIS, "PE": -40, "ROCE": -7})["score"] == 0 and quality(CFG, {**DIVIS, "PE": -40})["note"] == "Making a loss"
+
+
+def test_a_big_change_since_the_last_year_is_noted():
+    bosch = quality(CFG, {**DIVIS, "PE": 60.9, "PB": 21.9, "ROE": 18.66})
+    assert "18.66%" in bosch["note"] and quality(CFG, DIVIS)["note"] == "" and "17.3%" in quality(CFG, {**DIVIS, "PE": 48.3, "PB": 4.54, "ROE": 17.3})["note"]
 
 
 def test_special_companies():
