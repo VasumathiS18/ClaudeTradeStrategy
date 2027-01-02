@@ -3,7 +3,7 @@
     python -m strategy_lab.momentum500.serve     then use http://127.0.0.1:8936 (opens by itself); Ctrl+C stops it
 
 Only this computer can reach it. It reads saved prices, downloads new ones from NSE only when "Update prices" is pressed, asks Dhan for company figures
-when "Start today" is opened, and never places orders.
+when "Start today" or "My portfolios" is opened, and never places orders. Portfolios are saved in my_portfolios.json in the data folder.
 """
 import argparse
 import hashlib
@@ -18,6 +18,7 @@ from pathlib import Path
 
 from strategy_lab.momentum500 import check_params, load_config
 from strategy_lab.momentum500.data import load
+from strategy_lab.momentum500.portfolios import Refused, answer
 from strategy_lab.momentum500.report import boot, csv_text, page, run_payload, stock_payload
 from strategy_lab.momentum500.scores import company_scores
 from strategy_lab.momentum500.update import update
@@ -80,6 +81,8 @@ class Handler(BaseHTTPRequestHandler):
                     t0, out = time.time(), run_payload(g.market, p, self.cfg["charges"], g.notes)
                     print(f"{p['from']} to {p['to']}: {out['summary']['strategy']['cagr']:+.1%} a year, {len(out['trades'])} trades ({time.time() - t0:.1f}s)", flush=True)
                     return self.reply(200, out)
+                if self.path == "/api/portfolios":
+                    return self.reply(200, answer(g, ask, p, self.cfg))
                 if self.path == "/api/stock":
                     return self.reply(200, stock_payload(g.market, p, ask["s"], ask["in"], ask["out"]))
                 if self.path == "/api/csv":
@@ -87,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Not found"})
         except ConnectionError:                            # the browser closed the page or reloaded: nobody to answer
             raise
+        except Refused as e:
+            self.reply(422, {"error": str(e)})
         except (KeyError, ValueError, TypeError) as e:
             self.reply(400, {"error": f"{type(e).__name__}: {e}"})
         except Exception as e:                             # keep serving, and show the reason in the page

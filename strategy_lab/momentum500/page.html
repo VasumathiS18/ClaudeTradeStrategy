@@ -58,7 +58,7 @@ aside legend + * { clear: both; }
 #open { display: none; }
 
 main { padding: 20px 24px 48px; display: grid; gap: 16px; align-content: start; min-width: 0; }
-#report { display: grid; gap: 16px; min-width: 0; }
+#report, #mine, #mineView { display: grid; gap: 16px; min-width: 0; }
 main > header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: start; justify-content: space-between; }
 .card { background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; padding: 16px; min-width: 0; }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; padding: 0; overflow: hidden; background: var(--edge); }
@@ -83,6 +83,7 @@ summary { cursor: pointer; color: var(--link); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 8px; }
 .filters label { display: grid; gap: 2px; font-size: 12.5px; color: var(--ink2); }
 .filters select { color: var(--ink); min-width: 130px; }
+.filters input { min-height: 34px; padding: 4px 7px; border: 1px solid var(--axis); border-radius: 6px; background: var(--plane); color: var(--ink); width: 150px; }
 .filters .right { margin-left: auto; display: flex; gap: 8px; }
 svg { display: block; }
 svg text { font: 12px system-ui, "Segoe UI", sans-serif; fill: var(--ink2); }
@@ -152,12 +153,18 @@ dialog h3 { font-size: 14px; margin: 14px 0 4px; }
   <nav id="tabs" class="bars" role="tablist" aria-label="Views" style="margin: 0" hidden>
     <button type="button" role="tab" id="t_report" aria-controls="report" aria-selected="true">Backtest</button>
     <button type="button" role="tab" id="t_fresh" aria-controls="fresh" aria-selected="false">Start today</button>
+    <button type="button" role="tab" id="t_mine" aria-controls="mine" aria-selected="false">My portfolios</button>
   </nav>
   <section class="card" id="fresh" role="tabpanel" aria-labelledby="t_fresh" hidden>
     <div class="filters"><h2 style="margin: 0">If you started this portfolio now</h2><div class="right"><button type="button" id="freshCsv">Download CSV</button></div></div>
     <p id="freshSay" style="margin-bottom: 10px"></p><p id="freshWarn" class="loss" style="margin-bottom: 10px" hidden></p>
     <div id="freshList"></div>
     <h2 style="margin-top: 20px">Behind the scores</h2><p id="scoreSay" class="quiet small" style="margin-bottom: 8px"></p><div id="scoreList"></div><ul class="facts small quiet" id="freshNote"></ul></section>
+  <div id="mine" role="tabpanel" aria-labelledby="t_mine" hidden>
+    <section class="card"><div class="filters"><h2 style="margin: 0">My portfolios</h2><div class="right"><button type="button" id="mineNew">New portfolio</button></div></div>
+      <div id="mineList" class="bars" style="margin: 0"></div><div id="mineForm"></div><p id="mineSay" class="loss" role="alert" style="margin-top: 8px" hidden></p></section>
+    <div id="mineView"></div>
+  </div>
   <section class="card" id="updated" hidden><div class="filters" style="margin: 0"><h2 style="margin: 0" id="updatedHead"></h2><div class="right"><button type="button" id="updatedShut">Close</button></div></div>
     <ul class="facts" id="updatedLines" style="margin-bottom: 0"></ul></section>
   <div id="report" role="tabpanel" aria-labelledby="t_report" hidden>
@@ -359,7 +366,7 @@ function draw(r) {
   $("#about").textContent = `${dmy(R.dates[0])} to ${dmy(end)}, ${rs(p.capital)} at the start, at most ${p.slots} stocks`;
   $("#diff").textContent = diff.length ? `Changed from your rules: ${diff.join("; ")}.` : "These are your original rules.";
   $("#tabs").hidden = false;
-  openTab($("#t_fresh").getAttribute("aria-selected") === "true" ? "fresh" : "report");
+  openTab(["fresh", "mine"].find(t => $("#t_" + t).getAttribute("aria-selected") === "true") || "report");
   const me = s.strategy, final = R.lines.strategy[R.lines.strategy.length - 1];
   const tile = (name, value, sub, cls) => make("div", null, make("span", {class: "quiet"}, name), make("b", {class: cls}, value), make("span", {class: "quiet small"}, sub));
   const others = f => names.slice(1).map(k => `${k} ${f(s[k])}`).join(", ");
@@ -432,8 +439,9 @@ function lineChart(w, days, series, o) {
   return svg;
 }
 function openTab(name) {
-  for (const t of ["report", "fresh"]) { $("#" + t).hidden = t !== name; $("#t_" + t).setAttribute("aria-selected", t === name); }
+  for (const t of ["report", "fresh", "mine"]) { $("#" + t).hidden = t !== name; $("#t_" + t).setAttribute("aria-selected", t === name); }
   if (name === "fresh") loadQuality();
+  if (name === "mine") mine({do: "show"});
 }
 async function loadQuality() {                            // company figures are only asked for when the tab is opened
   const run = R;
@@ -539,6 +547,110 @@ function saveHeld() {
     ...rows, ["Cash", "", "", "", "", "", h.cash], ["Total", "", "", "", "", "", h.total]].map(r => r.join(",")).join("\r\n"), `portfolio_${h.date}.csv`);
 }
 
+/* ---------------------------------------------------------------- my portfolios */
+let M = null, chosen = null;
+const QUALITY = {};                                        // company figures already asked for
+async function mine(what) {                                // one change or none, then draw what the server saved
+  try {
+    M = await ask("/api/portfolios", {params: R.params, id: chosen, ...what});
+  } catch (e) {
+    $("#mineSay").textContent = e.message;
+    $("#mineSay").hidden = false;
+    $("#mineSay").scrollIntoView({block: "nearest"});
+    return false;
+  }
+  $("#mineSay").hidden = true;
+  chosen = M.view?.id ?? null;
+  fill("#mineForm");
+  fill("#mineList", M.list.length ? M.list.map(x => make("button", {type: "button", "aria-pressed": String(x.id === chosen), style: "text-align: left", click: () => { chosen = x.id; mine({do: "show"}); }},
+    make("div", null, x.name), make("div", {class: "small"}, `${rs(x.total)}, `, cash(x.profit)), x.sell > 0 && make("div", {class: "small loss"}, `${x.sell} to sell`)))
+    : make("p", {class: "quiet"}, "Create a portfolio, then add the stocks you bought. You can make as many as you like."));
+  if (M.view) drawBox(M.view); else { fill("#mineView"); boxForm(); }
+  return true;
+}
+const field = (name, label, attrs, value) => make("label", null, label, Object.assign(make("input", {name, required: true, autocomplete: "off", ...attrs}), {value: value ?? ""}));
+const given = form => Object.fromEntries(new FormData(form));
+function boxForm(v) {                                      // v: the portfolio to change, else a new one
+  let n = (M?.list.length || 0) + 1;
+  while (M?.list.some(x => x.name.toLowerCase() === `portfolio ${n}`)) n++;
+  fill("#mineForm", make("form", {class: "filters", style: "margin: 12px 0 0", submit: e => { e.preventDefault(); mine({do: v ? "edit" : "create", ...given(e.target), id: v?.id}); }},
+    field("name", "Name", {maxlength: 40}, v ? v.name : `Portfolio ${n}`), field("money", "Money for it (₹)", {type: "number", min: 1, step: "any"}, v ? v.money : R.params.capital),
+    field("slots", "Most stocks", {type: "number", min: 1, max: 50, style: "width: 90px"}, v ? v.slots : R.params.slots),
+    make("button", {class: "main"}, v ? "Save" : "Create"), M?.list.length > 0 && make("button", {type: "button", click: () => fill("#mineForm")}, "Cancel"),
+    v && make("button", {type: "button", class: "loss", click: () => confirm(`Delete ${v.name} and its ${v.trades.length} saved trades?`) && mine({do: "delete", id: v.id})}, "Delete portfolio")));
+  $("#mineForm input").select();
+}
+const score = s => make("span", {"data-q": s}, "…");
+async function fillScores() {
+  const spots = [...document.querySelectorAll("#mineView [data-q]")], want = [...new Set(spots.map(x => x.dataset.q))].filter(s => !QUALITY[s]).slice(0, 60);
+  let error = "";
+  if (want.length) try { const q = await ask("/api/quality", {stocks: want}); Object.assign(QUALITY, q.stocks); error = q.error || ""; } catch (e) { error = e.message; }
+  for (const x of spots) { const c = QUALITY[x.dataset.q]; x.textContent = c?.score == null ? "\u2013" : num(c.score) + (c.note ? "*" : ""); if (c?.note) x.title = c.note; }
+  const note = $("#mineScores");
+  if (note) note.textContent = error || "Scores are for information only. * means there is a note: point at the score to read it.";
+}
+function tradeForm(side, x = {}) {
+  const form = $("#tradeForm");
+  form.side.value = side;
+  for (const k of ["s", "shares", "price"]) form[k].value = x[k] || "";
+  form.scrollIntoView({block: "center", behavior: "smooth"});
+  form.date.focus({preventScroll: true});
+}
+function drawBox(v) {
+  const p = R.params, b = v.plan, old = Math.floor((Date.now() - Date.parse(v.date)) / 864e5), monthName = d => `${month(d)} ${d.slice(0, 4)}`;
+  const tile = (name, value, sub, cls) => make("div", null, make("span", {class: "quiet"}, name), make("b", {class: cls}, value), make("span", {class: "quiet small"}, sub));
+  const link = (text, click) => make("button", {type: "button", class: "text", click}, text), card = (...kids) => make("section", {class: "card"}, ...kids);
+  const rule = `weekly RSI below ${p.rsi_exit}${p.ma_len ? ` and price below the ${p.ma_len}-day average` : ""}`;
+  const reason = x => `RSI ${num(x.rsi, 1)}${x.ma == null ? "" : `, close ${num(x.close, 2)} against an average of ${num(x.ma, 2)}`}`;
+  const state = x => x.now ? make("b", {class: "loss"}, x.now) : x.rsi == null ? "No prices" : x.low && x.under ? make("b", {class: "loss"}, "Exit rule met") : x.low ? `RSI below ${p.rsi_exit} only` : x.under && p.ma_len ? "Below average only" : "Hold";
+  const moves = [...b.sell.map(x => [make("b", {class: "loss"}, "Sell"), x.s, num(x.shares), rs(x.value), reason(x), link("Enter the sale", () => tradeForm("sell", {s: x.s, shares: x.shares}))]),
+    ...b.wait.map(x => [make("b", null, "Waiting"), x.s, num(x.shares), rs(x.value), `${reason(x)}. Due for sale, but only ${p.max_exits} can be sold a month and weaker stocks go first. Checked again next month.`, ""]),
+    ...b.done.map(s => [make("span", {class: "quiet"}, "Sold"), s, "", "", "Met the exit rule at this check, and you have sold it.", ""])];
+  const urgent = v.rows.filter(x => x.now), buying = b.places > 0 && !b.paused && b.buy.length > 0;
+  fill("#mineView",
+    old > 4 && make("p", {class: "loss"}, `These prices are ${old} days old. Press Update prices before you decide anything.`),
+    make("section", {class: "card tiles", "aria-label": "Summary"},
+      tile("Worth now", rs(v.total), `Stocks ${rs(v.value)}, closes of ${dmy(v.date)}`),
+      tile("Profit", plus(v.profit), [`${v.profit > 0 ? "+" : ""}${pc(v.profit / v.money)} of the money, `, `${plus(v.taken)} of it from sales`], v.profit > 0 ? "gain" : v.profit < 0 ? "loss" : ""),
+      tile("Cash left", rs(v.cash), v.cash < 0 ? "You bought for more than the money set. Raise it under Change." : `Of ${rs(v.money)} at the start`, v.cash < 0 ? "loss" : ""),
+      tile("Stocks", `${v.rows.length} of ${v.slots}`, link("Change name, money or stocks", () => boxForm(v)))),
+    v.trades.length > 0 && card(make("h2", null, b.due ? `Rebalance for ${monthName(b.month)}` : `Preview of the ${monthName(b.month)} rebalance`),
+      make("p", {style: "margin-bottom: 8px"}, b.due ? `Judged on the last close of the month, ${dmy(b.date)}. The next check is at the start of ${monthName(b.next)}.`
+        : `Judged on the newest close, ${dmy(b.date)}, so it can still change. Your rules act only at the start of ${monthName(b.next)}.`),
+      urgent.length > 0 && make("p", {class: "loss", style: "margin-bottom: 8px"}, urgent.map(x => `${x.s}: ${x.now}.`).join(" ")),
+      moves.length ? table([["What"], ["Stock"], ["Shares", "num"], ["Value now", "num"], ["Why", "text2"], [""]], moves) : make("p", null, `Nothing to sell: no stock had ${rule}.`),
+      b.late.length > 0 && make("p", {class: "quiet small", style: "margin-top: 8px"}, `Bought after this check, so first judged at the next one: ${b.late.join(", ")}.`)),
+    card(make("h2", null, v.trades.length ? "Top-ranked stocks for the free places" : "Top-ranked stocks to choose from"),
+      b.paused ? make("p", null, `Your weak-market setting says do not buy now: NIFTY 50 was below its ${p.pause_len}-day average.`) : b.places < 1 ? make("p", null, "No free place, so nothing to buy.")
+        : !b.buy.length ? make("p", null, "No stock passes both filters, so the money stays in cash.") : [
+          make("p", {style: "margin-bottom: 8px"}, `${b.places} free ${b.places === 1 ? "place" : "places"} and about ${rs(Math.max(b.money, 0))} to spend${b.sell.length ? ", sales included" : ""}. Ranked on the close of ${dmy(b.date)}. The first ${Math.min(b.places, b.buy.length)} are what your rules would buy; the rest come next if you prefer another.`),
+          table([["Rank", "num"], ["Stock"], ["Momentum", "num"], ["Quality", "num"], [`${p.far_months}-month return`, "num"], ["Weekly RSI", "num"], ["Last close", "num"], ["Shares", "num"], ["Money needed", "num"], [""]],
+            b.buy.map((x, i) => [num(x.rank), i < b.places ? make("b", null, x.s) : x.s, num(x.mom), score(x.s), tone(x.ret / 100), num(x.rsi, 1), num(x.price, 2), num(x.shares), rs(x.cost), link("Enter the buy", () => tradeForm("buy", x))]))]),
+    card(make("h2", null, "Add a buy or a sale"), make("p", {class: "quiet small", style: "margin-bottom: 8px"}, "Enter what you really traded with your broker. This page never places orders."),
+      make("form", {id: "tradeForm", class: "filters", style: "margin: 0", submit: e => { e.preventDefault(); mine({do: "trade", ...given(e.target)}); }},
+        make("label", null, "What", make("select", {name: "side", style: "min-width: 90px"}, make("option", {value: "buy"}, "Bought"), make("option", {value: "sell"}, "Sold"))),
+        field("s", "Stock (NSE symbol)", {list: "names"}), field("date", "Date", {type: "date", max: M.today}, M.today), field("shares", "Shares", {type: "number", min: 1, step: 1}), field("price", "Price per share (₹)", {type: "number", min: 0.01, step: "any"}),
+        make("button", {class: "main"}, "Add"), make("datalist", {id: "names"}, M.symbols.map(s => make("option", {value: s}))))),
+    v.rows.length > 0 && card(make("div", {class: "filters"}, make("h2", {style: "margin: 0"}, "What you hold"), make("div", {class: "right"}, make("button", {type: "button", click: () => saveMine(v)}, "Download CSV"))),
+      table([["Stock"], ["Since", "keep"], ["Shares", "num"], ["Average buy", "num"], ["Price now", "num"], ["Value now", "num"], ["Profit", "num"], ["Quality", "num"], ["Weekly RSI", "num"], ["Exit check now", "text2"], [""]],
+        v.rows.map(x => [x.s, dmy(x.since), num(x.shares), num(x.avg, 2), num(x.price, 2), rs(x.value), [cash(x.profit), make("div", {class: "small"}, tone(x.profit / x.cost))], score(x.s), x.rsi == null ? "" : num(x.rsi, 1),
+          [state(x), ...x.notes.map(n => make("div", {class: "quiet small"}, n))], link("Sell", () => tradeForm("sell", {s: x.s, shares: x.shares}))])),
+      make("p", {class: "quiet small", style: "margin-top: 8px"}, `The exit check here uses the newest close. Your rules sell only at the monthly rebalance, at most ${p.max_exits} a month: ${rule}.`)),
+    v.months.length > 0 && card(make("h2", null, "Month by month"), table([["Up to", "keep"], ["Stocks worth", "num"], ["Profit in the month", "num"], ["Return", "num"], ["NIFTY 500", "num"], ["Profit so far", "num"]],
+      v.months.map(x => [dmy(x.to), rs(x.stocks), cash(x.profit), x.ret == null ? "" : tone(x.ret / 100), x.index == null ? "" : tone(x.index / 100), cash(x.all)])),
+      make("p", {class: "quiet small", style: "margin-top: 8px"}, "Return is the month's profit against the portfolio's money, with unused cash included. The first month starts at your first buy.")),
+    v.trades.length > 0 && card(make("h2", null, "Buys and sales you entered"), table([["Date", "keep"], ["What"], ["Stock"], ["Shares", "num"], ["Price", "num"], ["Amount", "num"], [""], [""]],
+      v.trades.map(t => [dmy(t.date), t.side === "buy" ? "Bought" : "Sold", t.s, num(t.shares), num(t.price, 2), rs(t.shares * t.price), t.note && make("span", {class: "loss small"}, t.note),
+        link("Remove", () => confirm(`Remove this entry for ${t.s}?`) && mine({do: "untrade", trade: t.id}))]))),
+    make("ul", {class: "small quiet", style: "margin: 0"}, [make("span", {id: "mineScores"}), "Profit is before brokerage charges, taxes and dividends.", "The rebalance follows the settings on the left. Changing them for a test changes what is shown here too.",
+      `Saved only on this computer, in ${M.file}.`].map(x => make("li", null, x))));
+  fillScores();
+}
+function saveMine(v) {
+  saveAs([["Stock", "Held since", "Shares", "Average buy price", "Money put in Rs", `Price on ${v.date}`, "Value Rs", "Profit Rs", "Weekly RSI"],
+    ...v.rows.map(x => [x.s, x.since, x.shares, x.avg, x.cost, x.price, x.value, x.profit, x.rsi ?? ""]), ["Cash", "", "", "", "", "", v.cash, "", ""]].map(r => r.join(",")).join("\r\n"), `${v.name.replace(/[^\p{L}\p{N}]+/gu, "_")}_${v.date}.csv`);
+}
+
 /* ---------------------------------------------------------------- new prices */
 function showAge() {
   $("#age").textContent = `Prices to ${dmy(BOOT.last)}`;
@@ -587,6 +699,9 @@ $("#heldCsv").addEventListener("click", saveHeld);
 $("#freshCsv").addEventListener("click", saveFresh);
 $("#t_report").addEventListener("click", () => openTab("report"));
 $("#t_fresh").addEventListener("click", () => openTab("fresh"));
+$("#t_mine").addEventListener("click", () => openTab("mine"));
+$("#t_mine").hidden = SAVED;                               // real portfolios never go into a saved copy
+$("#mineNew").addEventListener("click", () => boxForm());
 $("#shut").addEventListener("click", () => $("#viewer").close());
 if (SAVED) {
   for (const x of document.querySelectorAll("#form input, #form select, #form button")) x.disabled = true;

@@ -119,6 +119,7 @@ def load(cfg: dict) -> Loaded:
     keys = sorted(set(sp["key"]) & set(px["key"]))
     col = {k: j for j, k in enumerate(keys)}
     px = px[px["key"].isin(col)]
+    tickers = {r.symbol: newest[r.key] for r in px.drop_duplicates("symbol", keep="last").itertuples()}       # any ticker a company had -> the one shown
     grid = {c: px.pivot(index="date", columns="key", values=c).reindex(index=dates, columns=keys).to_numpy(float) for c in ("open", "close")}
     member = np.zeros((len(dates), len(keys)), bool)
     for k, a, b in sp[sp["key"].isin(col)].itertuples(index=False):
@@ -127,7 +128,7 @@ def load(cfg: dict) -> Loaded:
     factor, report = factors(cfg, folder, px, dates, keys, grid)
     m = Market(dates, [newest[k] for k in keys], grid["open"] * factor, grid["close"] * factor, factor, member,
                {n: bench[n].reindex(dates).ffill().to_numpy(float) for n in ("NIFTY 500", "NIFTY 50")})
-    report.update(no_prices=missing, same_day_twice=twice, members=member.sum(1))
+    report.update(no_prices=missing, same_day_twice=twice, members=member.sum(1), tickers=tickers)
     lines = ["A demerger is treated as if the new company's shares were sold at the opening price that day and the money put back into the same stock.",
              f"{len(missing)} names that were in the index have no usable share prices and are never bought: {', '.join(missing)}." if missing else None]
     first = dates[0] + pd.DateOffset(years=1)
@@ -164,8 +165,8 @@ def factors(cfg: dict, folder: Path, px: pd.DataFrame, dates: pd.DatetimeIndex, 
         if f is None or f == 1:
             continue
         out[:i, j] *= f
-        done.append({"date": str(when.date()), "symbol": symbol, "kind": kind, "purpose": purpose, "factor": f, "move": opens[0] / before})
-    table = pd.DataFrame(done, columns=["date", "symbol", "kind", "purpose", "factor", "move"])
+        done.append({"date": str(when.date()), "symbol": symbol, "kind": kind, "purpose": purpose, "j": j, "factor": f, "move": opens[0] / before})
+    table = pd.DataFrame(done, columns=["date", "symbol", "kind", "purpose", "j", "factor", "move"])
     table["gap"] = table["move"] / table.groupby(["date", "symbol"])["factor"].transform("prod") - 1                     # same-day actions count together
     move = pd.DataFrame(grid["close"] * out).ffill().pct_change().to_numpy()
     odd = [(str(dates[i].date()), keys[j], round(float(move[i, j]), 3)) for i, j in zip(*np.where(np.abs(np.nan_to_num(move)) > 0.35))]
