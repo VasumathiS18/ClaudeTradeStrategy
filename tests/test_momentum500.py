@@ -331,3 +331,21 @@ def test_price_update_swaps_the_data_only_when_it_works(monkeypatch):
     monkeypatch.setattr(serve, "update", lambda cfg, say: (new, ["All fine"]))
     H.run_update()
     assert H.got is new and H.job["lines"] == ["All fine"] and H.job["last"] == str(new.market.dates[-1].date()) and H.job["error"] is None
+
+
+def test_sold_stocks_are_followed_from_the_sale():
+    from strategy_lab.momentum500.after_exit import exits, table
+    paths = {f"S{k}": wave(seed=k, noise=0.03) for k in range(20)}
+    m = market(paths)
+    m.bench["NIFTY 500"] = m.last.mean(1)
+    r = simulate(m, params(slots=5), CFG["charges"])
+    x = exits(m, r)
+    t = next(t for t in r["trades"] if t["why"] == "RULE")
+    row, i = x.iloc[0], t["i_out"]
+    later = m.dates.searchsorted(m.dates[i] + pd.DateOffset(months=3), side="right") - 1
+    assert len(x) == sum(t["why"] == "RULE" for t in r["trades"]) >= 5 and row["3m"] == pytest.approx(m.close[later, t["s"]] / m.open[i, t["s"]] - 1)
+    last = x[x["sold"] + pd.DateOffset(months=12) > m.dates[-1]]
+    assert last["12m"].isna().all() and last["now"].notna().any()
+    log = next(e for e in r["log"] if e["i"] == i)
+    assert row["instead"] == (m.symbols[log["bought"][0]] if log["bought"] else None)
+    assert len(table(x))
