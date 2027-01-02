@@ -159,3 +159,25 @@ def test_a_renamed_stock_keeps_its_history(tmp_path):
     v = b.buy("OLD", "2021-03-02")
     assert [(x["s"], x["shares"]) for x in v["rows"]] == [("NEW", 20)]
     assert "Check the price" in v["trades"][0]["note"]
+
+
+def test_later_prices_do_not_change_a_check(tmp_path):
+    """Month ends on a Thursday before a holiday Friday: the next week's prices make that week finished, the check stays as it was."""
+    rng = np.random.default_rng(4)
+    paths = {f"R{k}": 100 * np.exp(np.cumsum(rng.normal(0, 0.02, N))) for k in range(30)}
+    full = got(tmp_path, paths, end="2024-04-05")
+    keep = full.market.dates != "2024-03-29"
+    cut = lambda n: Market(*(x[keep][:n] if k != 1 else full.market.symbols for k, x in enumerate((full.market.dates, None, full.market.open, full.market.close, full.market.factor, full.market.member))), {k: v[keep][:n] for k, v in full.market.bench.items()})
+    now, plans = date(2024, 4, 1), []
+    for n in (N - 6, N - 1):
+        b = Book(SimpleNamespace(market=cut(n), folder=str(tmp_path), report=full.report), today=now)
+        if n == N - 6:
+            b("create", name="A", money=1e6, slots=31)
+            for s in paths:
+                v = b.buy(s, "2024-02-01", 10, 100)
+        else:
+            b.today = date(2024, 4, 8)
+            v = b("show")["view"]
+        assert v["plan"]["date"] == "2024-03-28"
+        plans.append([(x["s"], x["rsi"]) for k in ("sell", "wait") for x in v["plan"][k]])
+    assert plans[0] == plans[1] and len(plans[0]) > 2

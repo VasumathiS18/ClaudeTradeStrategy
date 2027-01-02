@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -171,6 +171,21 @@ def month_end(m: Market, today: date) -> int:
 
 
 # ---------------------------------------------------------------- what the page shows
+def known_by(m: Market, i: int) -> Market:
+    """The market as it looked at the close of session i, so that later prices never change a check that was already shown."""
+    if i == len(m.dates) - 1:
+        return m
+    if ("cut", i) not in m.cache:
+        n = i + 1
+        m.cache["cut", i] = Market(m.dates[:n], m.symbols, m.open[:n], m.close[:n], m.factor[:n], m.member[:n], {k: v[:n] for k, v in m.bench.items()})
+    return m.cache["cut", i]
+
+
+def nice(d: str) -> str:
+    x = date.fromisoformat(d)
+    return f"{x.day} {x:%b %Y}"
+
+
 def n2(x, d: int = 2):
     return None if x is None or not np.isfinite(x) else round(float(x), d)
 
@@ -195,9 +210,9 @@ def view(g, box: dict, p: dict, cfg: dict, today: date) -> dict:
             notes.append("Bought after the newest prices, so it is counted at what you paid")
         elif np.isnan(m.close[end, col[s]]):
             notes.append("No trade on the last day; the last known price is used")
-        notes += [f"Demerger on {d}: shares of the new company are not counted here" if k == "demerger" else f"Rights issue on {d}: add any shares you took up as a buy"
+        notes += [f"Demerger on {nice(d)}: shares of the new company are not counted here, so the profit looks lower than it is" if k == "demerger" else f"Rights issue on {nice(d)}: add any shares you took up as a buy"
                   for d, k in others if d > h["since"]]
-        notes += [f"Shares and average price include the split or bonus of {d}" for d, _ in splits if d > h["since"]]
+        notes += [f"Shares and average price include the split or bonus of {nice(d)}" for d in sorted({d for d, _ in splits if d > h["since"]})]
         row = {"s": s, "since": h["since"], "shares": h["qty"], "avg": n2(avg), "cost": n2(h["cost"]), "price": n2(px), "value": n2(px * h["qty"]), "profit": n2(px * h["qty"] - h["cost"]), "notes": notes,
                "rsi": None, "ma": None, "low": False, "under": False, "now": None}
         if s in col:
@@ -237,7 +252,8 @@ def plan(g, box: dict, p: dict, cfg: dict, today: date, groups: dict, state: dic
     due = bool(at)
     i = k if due else end
     pool = at if due else {s for s in held if s in col}
-    rsi, ma = m.rsi_at(p["rsi_len"], i), m.average(p["ma_len"])[i] if p["ma_len"] else None
+    then = known_by(m, i)
+    rsi, ma = then.rsi_at(p["rsi_len"], i), then.average(p["ma_len"])[i] if p["ma_len"] else None
     weak = sorted((s for s in pool if rsi[col[s]] < p["rsi_exit"] and (ma is None or m.last[i, col[s]] < ma[col[s]])), key=lambda s: rsi[col[s]])
     gone = [s for s in weak if s not in held]
     open_ = [s for s in weak if s in held and not held[s]["now"]]
@@ -250,7 +266,7 @@ def plan(g, box: dict, p: dict, cfg: dict, today: date, groups: dict, state: dic
     c, slip = cfg["charges"] if p["charges"] == "on" else None, p["slippage_pct"] / 100
     places = box["slots"] - len(held) + len(sell) + len(must)
     money = max(free + sum(held[s]["value"] for s in sell + must), 0)
-    scan, paused, buys = screen(m, p, i), p["pause"] == "on" and m.index_below(p["pause_len"], i), []
+    scan, paused, buys = screen(then, p, i), p["pause"] == "on" and m.index_below(p["pause_len"], i), []
     ready = [(r, s) for r, s in enumerate(scan["order"], 1) if m.symbols[s] not in held and m.member[end, s] and not np.isnan(m.close[end, s])]
     if places > 0 and not paused:
         room = min(total / box["slots"], money / max(min(places, len(ready)), 1))
@@ -297,4 +313,4 @@ def answer(g, ask: dict, p: dict, cfg: dict, today: date | None = None) -> dict:
     full = [view(g, x, p, cfg, today) for x in items]
     shown = next((x for x in full if x["id"] == chosen), full[-1] if full else None)
     return {"list": [{**{k: x[k] for k in ("id", "name", "total", "profit", "money")}, "stocks": len(x["rows"]), "sell": len(x["plan"]["sell"]) if x["plan"]["due"] else 0} for x in full],
-            "view": shown, "symbols": g.market.symbols, "today": str(today), "file": str(Path(g.folder) / FILE)}
+            "view": shown, "symbols": g.market.symbols, "today": str(today), "day": str(today - timedelta(days=max(today.weekday() - 4, 0))), "file": str(Path(g.folder) / FILE)}

@@ -550,14 +550,24 @@ function saveHeld() {
 /* ---------------------------------------------------------------- my portfolios */
 let M = null, chosen = null;
 const QUALITY = {};                                        // company figures already asked for
+let saving = false, asked = 0;
 async function mine(what) {                                // one change or none, then draw what the server saved
+  const change = what.do !== "show", turn = ++asked, button = change && $(what.do === "trade" ? "#tradeForm .main" : "#mineForm .main");
+  if (change && saving) return false;                      // a second click while the first is being saved
+  if (change) saving = true;
+  if (button) { button.disabled = true; button.textContent = "Saving…"; }
   try {
-    M = await ask("/api/portfolios", {params: R.params, id: chosen, ...what});
+    const out = await ask("/api/portfolios", {params: R.params, id: chosen, ...what});
+    if (turn !== asked && !change) return false;           // a newer answer is on its way
+    M = out;
   } catch (e) {
+    if (button) { button.disabled = false; button.textContent = {trade: "Add", create: "Create"}[what.do] || "Save"; }
     $("#mineSay").textContent = e.message;
     $("#mineSay").hidden = false;
     $("#mineSay").scrollIntoView({block: "nearest"});
     return false;
+  } finally {
+    if (change) saving = false;
   }
   $("#mineSay").hidden = true;
   chosen = M.view?.id ?? null;
@@ -581,13 +591,29 @@ function boxForm(v) {                                      // v: the portfolio t
   $("#mineForm input").select();
 }
 const score = s => make("span", {"data-q": s}, "…");
-async function fillScores() {
-  const spots = [...document.querySelectorAll("#mineView [data-q]")], want = [...new Set(spots.map(x => x.dataset.q))].filter(s => !QUALITY[s]).slice(0, 60);
-  let error = "";
-  if (want.length) try { const q = await ask("/api/quality", {stocks: want}); Object.assign(QUALITY, q.stocks); error = q.error || ""; } catch (e) { error = e.message; }
-  for (const x of spots) { const c = QUALITY[x.dataset.q]; x.textContent = c?.score == null ? "\u2013" : num(c.score) + (c.note ? "*" : ""); if (c?.note) x.title = c.note; }
-  const note = $("#mineScores");
-  if (note) note.textContent = error || "Scores are for information only. * means there is a note: point at the score to read it.";
+let reading = false;
+async function fillScores() {                              // one request at a time: the first can take half a minute
+  drawScores();
+  if (reading) return;
+  reading = true;
+  let error = "", tried = new Set();
+  for (;;) {
+    const want = [...new Set([...document.querySelectorAll("#mineView [data-q]")].map(x => x.dataset.q))].filter(s => !QUALITY[s] && !tried.has(s)).slice(0, 60);
+    if (!want.length) break;
+    want.forEach(s => tried.add(s));
+    try { const q = await ask("/api/quality", {stocks: want}); Object.assign(QUALITY, q.stocks); error = q.error || error; } catch (e) { error = e.message; }
+    drawScores();
+  }
+  reading = false;
+  drawScores(error || "Scores are for information only. * means there is a note: point at the score to read it.");
+}
+function drawScores(text) {
+  for (const x of document.querySelectorAll("#mineView [data-q]")) {
+    const c = QUALITY[x.dataset.q];
+    x.textContent = c?.score != null ? num(c.score) + (c.note ? "*" : "") : c || text ? "\u2013" : "…";
+    if (c?.note) x.title = c.note;
+  }
+  if ($("#mineScores")) $("#mineScores").textContent = text || "Reading the quality scores from Dhan. This can take half a minute the first time.";
 }
 function tradeForm(side, x = {}) {
   const form = $("#tradeForm");
@@ -614,6 +640,7 @@ function drawBox(v) {
       tile("Profit", plus(v.profit), [`${v.profit > 0 ? "+" : ""}${pc(v.profit / v.money)} of the money, `, `${plus(v.taken)} of it from sales`], v.profit > 0 ? "gain" : v.profit < 0 ? "loss" : ""),
       tile("Cash left", rs(v.cash), v.cash < 0 ? "You bought for more than the money set. Raise it under Change." : `Of ${rs(v.money)} at the start`, v.cash < 0 ? "loss" : ""),
       tile("Stocks", `${v.rows.length} of ${v.slots}`, link("Change name, money or stocks", () => boxForm(v)))),
+    ...v.rows.flatMap(x => x.notes.filter(n => n.startsWith("Demerger")).map(n => make("p", {class: "small"}, `${x.s}: ${n}.`))),
     v.trades.length > 0 && card(make("h2", null, b.due ? `Rebalance for ${monthName(b.month)}` : `Preview of the ${monthName(b.month)} rebalance`),
       make("p", {style: "margin-bottom: 8px"}, b.due ? `Judged on the last close of the month, ${dmy(b.date)}. The next check is at the start of ${monthName(b.next)}.`
         : `Judged on the newest close, ${dmy(b.date)}, so it can still change. Your rules act only at the start of ${monthName(b.next)}.`),
@@ -629,7 +656,7 @@ function drawBox(v) {
     card(make("h2", null, "Add a buy or a sale"), make("p", {class: "quiet small", style: "margin-bottom: 8px"}, "Enter what you really traded with your broker. This page never places orders."),
       make("form", {id: "tradeForm", class: "filters", style: "margin: 0", submit: e => { e.preventDefault(); mine({do: "trade", ...given(e.target)}); }},
         make("label", null, "What", make("select", {name: "side", style: "min-width: 90px"}, make("option", {value: "buy"}, "Bought"), make("option", {value: "sell"}, "Sold"))),
-        field("s", "Stock (NSE symbol)", {list: "names"}), field("date", "Date", {type: "date", max: M.today}, M.today), field("shares", "Shares", {type: "number", min: 1, step: 1}), field("price", "Price per share (₹)", {type: "number", min: 0.01, step: "any"}),
+        field("s", "Stock (NSE symbol)", {list: "names"}), field("date", "Date", {type: "date", max: M.today}, M.day), field("shares", "Shares", {type: "number", min: 1, step: 1}), field("price", "Price per share (₹)", {type: "number", min: 0.01, step: "any"}),
         make("button", {class: "main"}, "Add"), make("datalist", {id: "names"}, M.symbols.map(s => make("option", {value: s}))))),
     v.rows.length > 0 && card(make("div", {class: "filters"}, make("h2", {style: "margin: 0"}, "What you hold"), make("div", {class: "right"}, make("button", {type: "button", click: () => saveMine(v)}, "Download CSV"))),
       table([["Stock"], ["Since", "keep"], ["Shares", "num"], ["Average buy", "num"], ["Price now", "num"], ["Value now", "num"], ["Profit", "num"], ["Quality", "num"], ["Weekly RSI", "num"], ["Exit check now", "text2"], [""]],
