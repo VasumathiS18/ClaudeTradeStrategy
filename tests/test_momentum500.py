@@ -8,6 +8,7 @@ import pytest
 from strategy_lab.indicators.core import rsi
 from strategy_lab.momentum500 import check_params, defaults, load_config
 from strategy_lab.momentum500.data import exact_factor, load, rights_factor
+from strategy_lab.momentum500.report import run_payload
 from strategy_lab.momentum500.serve import VERSION, Handler, Server, same_version
 from strategy_lab.momentum500.engine import Market, charge, deepest_fall, rsi_table, screen, simulate, summary
 
@@ -218,6 +219,20 @@ def test_no_buying_while_the_index_is_below_its_average():
     assert {e["paused"] for e in r["log"]} == {True, False} and any(e["sold"] for e in r["log"] if e["paused"])
     off = simulate(m, {**p, "pause": "off"}, CFG["charges"])
     assert not any(e["paused"] for e in off["log"])
+
+
+def test_portfolio_adds_up_and_shows_the_exit_rule():
+    m = crash()
+    m.factor[:] = 0.5                                      # shares and prices are shown as traded on the last day
+    p = params(rsi_min=55, to="2021-05-14", max_exits=1)
+    run = run_payload(m, p, CFG["charges"])
+    h, held = run["portfolio"], [t for t in run["trades"] if t["why"] == "OPEN"]
+    assert len(h["rows"]) == len(held) == run["log"][-1]["held"] > 0 and h["date"] == "2021-05-14"
+    assert sum(x["value"] for x in h["rows"]) + h["cash"] == pytest.approx(h["total"], abs=1) and h["total"] == pytest.approx(run["lines"]["strategy"][-1], abs=1)
+    for x in h["rows"]:
+        assert x["shares"] * x["price"] == pytest.approx(x["value"], rel=1e-3) and x["shares"] == run["trades"][x["n"] - 1]["shares"]
+        assert x["low"] == (x["rsi"] < 60) and x["under"] == (x["price"] < x["ma"])
+    assert any(x["low"] and x["under"] for x in h["rows"])
 
 
 # ---------------------------------------------------------------- data loader

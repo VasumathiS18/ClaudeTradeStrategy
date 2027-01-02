@@ -32,14 +32,29 @@ def why(t: dict, p: dict) -> str:
             "OPEN": "Valued at the last close of the period."}[t["why"]]
 
 
+def portfolio(m: Market, p: dict, r: dict, trades: list[dict]) -> dict:
+    """What is held at the last close of the period, biggest first, and where each stock stands on the exit rule."""
+    end, total = r["hi"] - 1, r["value"][-1]
+    rsi, ma = m.rsi_at(p["rsi_len"], end), m.average(p["ma_len"])[end] if p["ma_len"] else None
+    rows = []
+    for t, shown in trades:
+        if t["why"] == "OPEN":
+            s, worth = t["s"], t["spent"] + t["net"]
+            low, under = bool(rsi[s] < p["rsi_exit"]), ma is None or bool(m.last[end, s] < ma[s])
+            rows.append({"n": shown["n"], "shares": num(t["qty"] * m.factor[end, s], 0), "buy": num(t["buy"] / m.factor[end, s]),
+                         "price": num(m.last[end, s] / m.factor[end, s]), "value": num(worth),
+                         "part": num(worth / total * 100, 1), "rsi": num(rsi[s], 1), "ma": None if ma is None else num(ma[s] / m.factor[end, s]), "low": low, "under": under})
+    return {"date": day(m, end), "rows": sorted(rows, key=lambda x: -x["value"]), "cash": num(total - r["invested"][-1]), "total": num(total)}
+
+
 def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None) -> dict:
     r = simulate(m, p, charges)
     lo, hi = r["lo"], r["hi"]
     lines = {"strategy": r["value"]}
     for name, b in m.bench.items():
         lines[name] = b[lo:hi] / b[max(lo - 1, 0)] * p["capital"]
-    trades = []
-    for n, t in enumerate(sorted(r["trades"], key=lambda t: (t["i_in"], t["rank"])), 1):
+    trades, listed = [], sorted(r["trades"], key=lambda t: (t["i_in"], t["rank"]))
+    for n, t in enumerate(listed, 1):
         trades.append({"n": n, "s": m.symbols[t["s"]], "in": day(m, t["i_in"]), "out": day(m, t["i_out"]), "buy": num(t["buy"]), "sell": num(t["out"]),
                        "shares": t["shares"], "paid": num(t["paid"]), "spent": num(t["spent"]), "net": num(t["net"]), "why": t["why"], "text": why(t, p),
                        "buys": [[day(m, b["i"]), b["shares"], num(b["paid"]), num(b["spent"])] for b in t["buys"]],
@@ -48,7 +63,7 @@ def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None) ->
     log = [{"d": day(m, e["i"]), "in": name(e["bought"]), "more": name(e["added"]), "out": name(e["sold"]), "wait": name(e["waiting"]), "strong": e["strong"], "passed": e["passed"],
             "index": e["in_index"], "held": e["held"], "paused": e["paused"]} for e in r["log"]]
     return {"params": p, "summary": summary(m, r, p), "dates": [str(d.date()) for d in m.dates[lo:hi]], "lines": {k: np.round(v, 0).tolist() for k, v in lines.items()},
-            "invested": np.round(r["invested"] / r["value"] * 100, 1).tolist(), "trades": trades, "log": log, "reasons": REASONS, "notes": notes or {}}
+            "invested": np.round(r["invested"] / r["value"] * 100, 1).tolist(), "trades": trades, "portfolio": portfolio(m, p, r, list(zip(listed, trades))), "log": log, "reasons": REASONS, "notes": notes or {}}
 
 
 def stock_payload(m: Market, p: dict, symbol: str, start: str, end: str | None) -> dict:
