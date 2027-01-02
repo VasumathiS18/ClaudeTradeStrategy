@@ -53,6 +53,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/csv":
                     return self.reply(200, csv_text(run_payload(g.market, p, self.cfg["charges"])), "text/csv; charset=utf-8")
             self.reply(404, {"error": "Not found"})
+        except ConnectionError:                            # the browser closed the page or reloaded: nobody to answer
+            raise
         except (KeyError, ValueError, TypeError) as e:
             self.reply(400, {"error": f"{type(e).__name__}: {e}"})
         except Exception as e:                             # keep serving, and show the reason in the page
@@ -79,6 +81,10 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False                            # on Windows a second copy would otherwise share the port silently
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):                  # a dropped browser connection is normal, not an error to show
+            super().handle_error(request, client_address)
 
 
 def main() -> None:

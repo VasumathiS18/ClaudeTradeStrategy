@@ -5,6 +5,7 @@ import pytest
 from strategy_lab.indicators.core import rsi
 from strategy_lab.momentum500 import check_params, defaults, load_config
 from strategy_lab.momentum500.data import exact_factor, load, rights_factor
+from strategy_lab.momentum500.serve import Server
 from strategy_lab.momentum500.engine import Market, charge, deepest_fall, rsi_table, screen, simulate, summary
 
 CFG = load_config()
@@ -211,3 +212,13 @@ def test_loader_joins_renames_and_adjusts(tmp_path):
     out, feb = m.dates.searchsorted(pd.Timestamp("2022-01-03")), m.dates.searchsorted(pd.Timestamp("2022-02-01"))
     assert m.member[out - 1, dem] and not m.member[out, dem]
     assert m.member[feb - 1, new] and not m.member[feb, new] and m.member[feb, fresh] and not m.member[feb - 1, fresh]
+
+
+def test_dropped_browser_connections_stay_quiet(capsys):
+    server = Server.__new__(Server)
+    for error, shown in ((ConnectionAbortedError("gone"), False), (ConnectionResetError("gone"), False), (RuntimeError("real"), True)):
+        try:
+            raise error
+        except Exception:
+            server.handle_error(None, ("127.0.0.1", 1))
+        assert ("Traceback" in capsys.readouterr().err) == shown
