@@ -1,0 +1,49 @@
+# NIFTY 500 momentum swing strategy, cash equity, long only. Rules agreed with the user on a call, 2027-01-02.
+
+data:
+  folder: null                  # null -> strategy_lab/data/raw/equity of this checkout
+
+# Every parameter, once: its default is the user's rule, and the page builds its form from this list.
+# `optional: true` means the field may be empty (null = rule off).
+fields:
+  - group: Period
+    items:
+      - {key: from, label: From, type: date, default: "2022-01-01"}
+      - {key: to, label: To, type: date, default: "2026-12-31"}
+  - group: "Filter 1: weekly RSI"
+    items:
+      - {key: rsi_len, label: RSI length, unit: weeks, type: int, default: 14, min: 2, max: 60}
+      - {key: rsi_min, label: RSI must be above, type: number, default: 65, min: 0, max: 100}
+  - group: "Filter 2: every stretch must be up"
+    items:
+      - {key: far_months, label: First stretch starts, unit: months ago, type: int, default: 6, min: 2, max: 24}
+      - {key: mid_months, label: Second stretch starts, unit: months ago, type: int, default: 3, min: 1, max: 12}
+      - {key: near_weeks, label: Last stretch starts, unit: weeks ago, type: int, default: 4, min: 1, max: 26}
+      - {key: last_week, label: Last week must be up too, type: choice, default: "no", choices: [["no", "No"], ["yes", "Yes"]]}
+  - group: Portfolio
+    items:
+      - {key: capital, label: Starting capital, unit: "₹", type: number, default: 500000, min: 10000, max: 1000000000}
+      - {key: slots, label: Most stocks held, type: int, default: 12, min: 1, max: 50}
+      - {key: max_exits, label: Most stocks sold at a rebalance, type: int, default: 2, min: 1, max: 50}
+      - {key: rank, label: Buy first, type: choice, default: ret, choices: [[ret, Biggest return], [rsi, Highest RSI]]}
+  - group: Exit at the monthly rebalance
+    items:
+      - {key: rsi_exit, label: Weekly RSI below, type: number, default: 60, min: 0, max: 100}
+      - {key: ma_len, label: And price below its average of, unit: days, type: int, default: 50, min: 2, max: 300, optional: true}
+  - group: Extras (not in your rules)
+    items:
+      - {key: stop_pct, label: Stop-loss from buy price, unit: "%", type: number, default: null, min: 1, max: 90, optional: true}
+      - {key: left_index, label: Stock leaves NIFTY 500, type: choice, default: hold, choices: [[hold, Keep it], [sell, Sell it]]}
+  - group: Costs
+    items:
+      - {key: slippage_pct, label: Slippage per side, unit: "%", type: number, default: 0.2, min: 0, max: 5}
+      - {key: charges, label: Taxes and charges, type: choice, default: "on", choices: [["on", "Include"], ["off", "Leave out"]]}
+
+# Delivery charges, percent of traded value unless noted. Dhan rates, checked 2027-01-02 on dhan.co/pricing (brokerage is 0).
+charges:
+  stt_pct: 0.1                  # buy and sell
+  exchange_pct: 0.00307
+  sebi_pct: 0.0001
+  stamp_buy_pct: 0.015
+  gst_pct: 18                   # on exchange + SEBI + depository fee
+  dp_per_sale: 12.5             # rupees per stock sold, before GST
