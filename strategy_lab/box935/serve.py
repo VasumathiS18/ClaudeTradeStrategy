@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from strategy_lab.box935 import check_params, load_config
 from strategy_lab.box935.data import Market, load
-from strategy_lab.box935.report import boot, csv_text, day_payload, page, run_payload
+from strategy_lab.box935.report import GUIDE, boot, csv_text, day_payload, page, run_payload
 from strategy_lab.quantman import data as D
 
 
@@ -47,6 +47,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.allowed() and self.path == "/":
             self.reply(200, page(boot(self.cfg, self.store.market())), "text/html; charset=utf-8")
+        elif self.allowed() and self.path == "/guide":
+            self.reply(200, GUIDE.read_text(encoding="utf-8"), "text/html; charset=utf-8")
         elif self.allowed():
             self.reply(404, "Not found", "text/plain")
 

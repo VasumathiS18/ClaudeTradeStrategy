@@ -19,6 +19,7 @@ from strategy_lab.box935.engine import clock, ema_then_now, rsi_live, rsi_readin
 from strategy_lab.quantman import data as D
 
 PAGE = Path(__file__).with_name("page.html")
+GUIDE = Path(__file__).with_name("guide.html")
 REASONS = {"LOSS": "In loss at the first check", "SMALL": "Profit too small at the first check", "FALLBACK": "Profit fell back",
            "RSI": "RSI turned back", "TIME": "End of the day", "SL": "Stop-loss", "TP": "Target", "EARLY": "Target during the hold", "DATA_END": "Prices ended"}
 
@@ -238,6 +239,7 @@ def main() -> None:
     days = {d: day_payload(m, p, d) for d in sorted({t["d"] for t in run["trades"]})}
     text = csv_text(run)
     (out / f"{name}.html").write_text(page(boot(cfg, m, run=run, days=days, csv=text)), encoding="utf-8")
+    (out / "user_guide.html").write_text(GUIDE.read_text(encoding="utf-8"), encoding="utf-8")       # the saved page links to it
     (out / f"{name}_trades.csv").write_text(text, encoding="utf-8-sig", newline="")
     net = [t["net"] for t in run["trades"]]
     print(f"{p['from']} to {p['to']}: {len(net)} trades in {len(run['sessions'])} sessions, {sum(x > 0 for x in net)} won, net Rs {sum(net):,.0f}")

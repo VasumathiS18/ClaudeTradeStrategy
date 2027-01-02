@@ -4,6 +4,8 @@ import re
 import threading
 import urllib.error
 import urllib.request
+from html import unescape
+from urllib.parse import parse_qsl
 
 import numpy as np
 import pandas as pd
@@ -348,6 +350,23 @@ def call(url, body=None, **headers):
             return r.status, r.read().decode()
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()
+
+
+def test_user_guide_matches_the_settings(server):
+    """Every setting is explained under its name on the page with its current default, and the setups it links to are valid."""
+    status, text = call(server + "/guide")
+    assert status == 200 and 'href="/guide"' in call(server + "/")[1]
+    rows = {k: (label, value) for k, label, value in re.findall(r'<tr data-key="(\w+)"><td>(.*?)</td><td class="keep">(.*?)</td>', text)}
+    assert list(rows) == [f["key"] for g in CFG["fields"] for f in g["items"]]
+    for f in (f for g in CFG["fields"] for f in g["items"]):
+        label, value = map(unescape, rows[f["key"]])
+        want = dict(f["choices"])[f["default"]] if f["type"] == "choice" else "Off" if f["default"] is None else str(f["default"])
+        assert label == f["label"] and re.search(rf"(^|\D){re.escape(want)}(\D|$)", value), f["key"]
+    links = re.findall(r'class="setup" href="/#(.*?)"', text)
+    assert len(links) == 3
+    for link in links:
+        given = dict(parse_qsl(unescape(link)))
+        assert set(given) <= set(rows) and check_params(CFG, given)[1] == {}
 
 
 def test_server(server):

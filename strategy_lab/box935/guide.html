@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User guide: 09:35 box breakout</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --plane: #f9f9f9; --surface: #fff; --ink: #191919; --ink2: #666; --grid: #e7e7e7; --axis: #c2c2c2; --link: #1f6fc9; --line: #257de0;
+  --gain: #00695c; --loss: #b42324; --wash: rgba(37,125,224,.16); --hold: rgba(11,11,11,.07); --note: #fff6dd;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747; --link: #6fb1f5; --line: #338ced;
+    --gain: #4fc3ad; --loss: #ff8a84; --wash: rgba(51,140,237,.26); --hold: rgba(255,255,255,.09); --note: #3a300f; }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 16px; }
+body { margin: 0; background: var(--plane); color: var(--ink); font: 15px/1.55 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 900px; margin: 0 auto; padding: 28px 20px 64px; }
+h1 { font-size: 26px; line-height: 1.25; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 40px 0 10px; }
+h3 { font-size: 15px; margin: 22px 0 6px; }
+p { margin: 0 0 10px; }
+ol, ul { margin: 0 0 12px; padding-left: 22px; }
+li { margin: 5px 0; }
+a { color: var(--link); }
+.quiet { color: var(--ink2); }
+.note { background: var(--note); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+.note p:last-child { margin: 0; }
+nav ul { columns: 2; list-style: none; padding: 0; margin: 16px 0 0; }
+.scroll { overflow-x: auto; margin: 0 0 14px; }
+table { border-collapse: collapse; width: 100%; background: var(--surface); }
+th, td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--grid); }
+th { color: var(--ink2); font-weight: 500; font-size: 13px; }
+th.group { color: var(--ink); font-weight: 600; font-size: 14px; padding-top: 18px; }
+td:first-child { min-width: 170px; }
+.keep, .num { white-space: nowrap; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.gain { color: var(--gain); }
+.loss { color: var(--loss); }
+svg { display: block; min-width: 720px; background: var(--surface); }
+svg text { font: 12.5px system-ui, "Segoe UI", sans-serif; fill: var(--ink2); }
+svg .strong { fill: var(--ink); font-weight: 600; }
+@media (max-width: 600px) { nav ul { columns: 1; } }
+@media print { body { background: #fff; } h2 { break-after: avoid; } tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<h1>User guide: 09:35 box breakout on NIFTY</h1>
+<p class="quiet">What the strategy does, what every setting means, and what we learned from testing. Written on 2 January 2027.</p>
+
+<div class="note">
+<p><b>In short.</b> The high and low of the 09:35 candle make a box. When a 3-minute NIFTY candle closes above the box we buy a CE, below it a PE. Weak trades are sold after 60 minutes; good ones run until RSI turns back, the profit falls back, or 15:15.</p>
+<p><b>Is it ready for real money? Not yet.</b> The original rules lose money since December 2020. The best version we found makes about ₹91 a trade after costs, and a little more slippage takes most of that away.</p>
+</div>
+
+<nav aria-label="Contents"><ul>
+<li><a href="#trade">1. How a trade works</a></li>
+<li><a href="#cases">2. What happens in each case</a></li>
+<li><a href="#example">3. A real example</a></li>
+<li><a href="#setups">4. Setups to open</a></li>
+<li><a href="#tested">5. What we tested</a></li>
+<li><a href="#settings">6. Every setting explained</a></li>
+<li><a href="#page">7. How to use the page</a></li>
+<li><a href="#care">8. What to be careful with</a></li>
+</ul></nav>
+
+<h2 id="trade">1. How a trade works</h2>
+<p>These are your original rules. The page starts with them, and "Reset to my rules" brings them back.</p>
+<div class="scroll">
+<svg viewBox="0 0 760 268" role="img" aria-label="A drawn example: the box, a close above it, the buy, a 60 minute hold, the check and the sell">
+  <rect x="126" y="150" width="38" height="40" fill="var(--wash)" stroke="var(--line)"/>
+  <rect x="232" y="38" width="228" height="182" fill="var(--hold)"/>
+  <path d="M164 150H740M164 190H740" stroke="var(--ink2)" stroke-dasharray="6 4"/>
+  <path d="M232 38V220M460 38V220M610 38V220" stroke="var(--ink)"/>
+  <path d="M50 188L80 166L126 178L136 152L150 188L164 168L190 158L210 174L222 158L232 138L262 120L300 128L340 104L380 113L420 90L460 97L500 72L540 60L580 84L610 100" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="232" cy="138" r="4.5" fill="var(--ink)"/><circle cx="460" cy="97" r="4.5" fill="var(--ink)"/><circle cx="610" cy="100" r="4.5" fill="var(--ink)"/>
+  <text x="226" y="28" text-anchor="end" class="strong">Buy a CE</text>
+  <text x="346" y="28" text-anchor="middle">Hold for 60 minutes</text>
+  <text x="466" y="28" class="strong">Check: above +5%?</text>
+  <text x="616" y="28" class="strong">Sell</text>
+  <text x="145" y="208" text-anchor="middle" class="strong">Box</text>
+  <text x="736" y="144" text-anchor="end">Box high</text><text x="736" y="206" text-anchor="end">Box low</text>
+  <text x="50" y="242">09:15</text><text x="126" y="242">09:35</text><text x="232" y="242" text-anchor="middle">10:03</text><text x="460" y="242" text-anchor="middle">11:03</text>
+  <text x="50" y="261">Drawn example of NIFTY, not real prices.</text>
+</svg>
+</div>
+<ol>
+<li><b>Box.</b> Take the high and low of NIFTY from 09:35 to 09:45.</li>
+<li><b>Signal.</b> Wait for a 3-minute candle that <b>closes</b> outside the box. Above the box means CE, below it means PE. Touching the line is not enough.</li>
+<li><b>Buy.</b> Buy at the start of the next minute: the nearest weekly expiry, one strike in the money (ITM1), 1 lot of 65.</li>
+<li><b>Hold.</b> Do nothing for 60 minutes. For trades bought from 14:00, 15 minutes.</li>
+<li><b>Check.</b> When the hold ends, the option must be up by more than 5%. If not, sell.</li>
+<li><b>After the check</b>, sell at whichever comes first:
+  <ul>
+  <li><b>Profit fell back:</b> the option comes back down to +5%.</li>
+  <li><b>RSI turned back:</b> for a CE, a 15-minute candle has closed with RSI at 65 or more, and then RSI falls below 65. For a PE, a close at 35 or less, then back above 35.</li>
+  <li><b>End of the day:</b> 15:15.</li>
+  </ul></li>
+</ol>
+<p>One trade at a time, at most 3 a day, and no new trade after 14:45.</p>
+
+<h2 id="cases">2. What happens in each case</h2>
+<div class="scroll"><table>
+<thead><tr><th>Case</th><th>What the strategy does</th></tr></thead>
+<tbody>
+<tr><td>No candle closes outside the box</td><td>No trade that day.</td></tr>
+<tr><td>A candle goes outside the box but closes inside</td><td>Nothing. Only the close counts.</td></tr>
+<tr><td>A signal comes while a trade is open</td><td>It is ignored.</td></tr>
+<tr><td>After an exit, NIFTY closes outside the other side</td><td>The other option is bought straight away.</td></tr>
+<tr><td>After an exit, NIFTY is still outside the same side</td><td>Nothing. It must first close back from that side and break out again.</td></tr>
+<tr><td>NIFTY closes above the box, and the next candle closes back inside</td><td>Nothing in the original rules. With "When NIFTY comes back into the box" on, a PE is bought.</td></tr>
+<tr><td>The moving average is against the trade, or too flat</td><td>Only with "Moving average trend check" on: the trade is skipped, and that side needs a fresh break. The trade view lists it under "Skipped that day".</td></tr>
+<tr><td>The option jumps early and falls back during the hold</td><td>The hold does not sell it. Only a stop-loss, a target, or "Target only during the hold time" can sell then.</td></tr>
+<tr><td>RSI touches 65, but no candle closes there</td><td>The RSI exit stays off. This happened on 5 January 2021: the highest close was 64.8, so the trade was sold at +5%.</td></tr>
+<tr><td>RSI closes above 65 during the hold</td><td>Only the last 15-minute close before the hold ends counts, and every close after it. If that last close was 65 or more but RSI is already back below 65 when the hold ends, a trade that passes the check is sold right then.</td></tr>
+<tr><td>Stop-loss and target are both touched in one minute</td><td>The stop-loss counts. The test always assumes the worse one came first.</td></tr>
+</tbody></table></div>
+
+<h2 id="example">3. A real example</h2>
+<p>Monday 4 January 2021, with Setup B below. It is trade 2 if you run 2021 only.</p>
+<div class="scroll"><table>
+<thead><tr><th>Time</th><th>What happened</th></tr></thead>
+<tbody>
+<tr><td>09:35 to 09:50</td><td>The box: high 14,107.00, low 14,084.70.</td></tr>
+<tr><td>10:48</td><td>A candle closed at 14,078.20, which is 6.50 points below the box. The 14250 PE was bought at 185.35, slippage included.</td></tr>
+<tr><td>11:05</td><td>After only 17 minutes the option was up 50%. Setup B has a 50% target during the hold, so it was sold at 278.05: <b class="gain">+₹5,908</b> after costs.</td></tr>
+<tr><td>Without that target</td><td>It went up to +65.8%, fell back, and was sold at 12:30 at +5%: only <b class="gain">+₹484</b>.</td></tr>
+</tbody></table></div>
+<p>The target looks perfect on this trade, but over all years it costs a little. That is why every idea is tested on all trades, not on one.</p>
+
+<h2 id="setups">4. Setups to open</h2>
+<p>All results are after costs, from December 2020 to December 2026. Each link opens in a new tab and runs by itself.</p>
+<div class="scroll"><table>
+<thead><tr><th>Setup</th><th class="num">All years</th><th class="num">2026 only</th><th class="num">Trades</th><th class="num">Biggest drawdown</th></tr></thead>
+<tbody>
+<tr><td><a class="setup" href="/#from=2020-12-01&amp;to=2026-12-31" target="_blank">Your original rules</a></td><td class="num loss">−₹70,066</td><td class="num gain">+₹48,286</td><td class="num">3,288</td><td class="num">₹2,05,221</td></tr>
+<tr><td><a class="setup" href="/#from=2020-12-01&amp;to=2026-12-31&amp;box_minutes=15&amp;into=pe&amp;into_from=later&amp;trend=later&amp;trend_min=0.04&amp;strike_itm=3&amp;late_from=14%3A30&amp;sl_pct=20" target="_blank">Setup A: the best so far</a></td><td class="num gain">+₹2,50,901</td><td class="num gain">+₹86,451</td><td class="num">2,767</td><td class="num">₹93,470</td></tr>
+<tr><td><a class="setup" href="/#from=2020-12-01&amp;to=2026-12-31&amp;box_minutes=15&amp;buffer_pts=5&amp;into=pe&amp;into_from=later&amp;trend=later&amp;trend_min=0.015&amp;strike_itm=3&amp;late_from=14%3A30&amp;sl_pct=20&amp;hold_tp_pct=50" target="_blank">Setup B: what you used last</a></td><td class="num gain">+₹77,196</td><td class="num gain">+₹82,094</td><td class="num">2,881</td><td class="num">₹1,03,974</td></tr>
+</tbody></table></div>
+<p><b>Setup A</b> changes these from your original rules: box candle 15 minutes, strike ITM3, late entries from 14:30, stop-loss 20%, moving average check from the 2nd trade with a move of at least 0.04%, and a PE when NIFTY falls back into the box, but only from the 2nd trade.</p>
+<p><b>Setup B</b> is the same, except: close 5 points beyond the box, moving average move of at least 0.015%, and a 50% target during the hold.</p>
+<p>Setup A by year: 2021 −₹3,000, 2022 +₹69,000, 2023 −₹68,000, 2024 +₹1,40,000, 2025 +₹28,000, 2026 +₹86,000. More than half of the profit comes from 2024 alone.</p>
+
+<h2 id="tested">5. What we tested</h2>
+<p>Each line changes <b>one</b> thing in Setup A. Read the "All years" column first: a change that helps in one year often hurts in the others.</p>
+<div class="scroll"><table>
+<thead><tr><th>Change</th><th class="num">All years</th><th class="num">2026 only</th><th>What it tells us</th></tr></thead>
+<tbody>
+<tr><td>Setup A, nothing changed</td><td class="num gain">+₹2,50,901</td><td class="num gain">+₹86,451</td><td>The base for every line below.</td></tr>
+<tr><td>Box candle 10 min instead of 15</td><td class="num loss">−₹7,226</td><td class="num gain">+₹10,736</td><td>Much worse. So the result depends a lot on this one choice, which is a warning sign.</td></tr>
+<tr><td>Close beyond the box by 2 points</td><td class="num gain">+₹1,78,421</td><td class="num gain">+₹45,668</td><td>Worse.</td></tr>
+<tr><td>Close beyond the box by 5 points</td><td class="num gain">+₹1,43,421</td><td class="num gain">+₹47,015</td><td>Worse. It avoids weak breakouts, but also misses many good ones.</td></tr>
+<tr><td>Strike ITM2</td><td class="num gain">+₹1,74,037</td><td class="num gain">+₹28,576</td><td>Worse.</td></tr>
+<tr><td>Strike ITM1</td><td class="num gain">+₹80,983</td><td class="num gain">+₹12,710</td><td>Much worse. ITM3 is the best strike we tried.</td></tr>
+<tr><td>Moving average check off</td><td class="num gain">+₹1,21,410</td><td class="num gain">+₹95,315</td><td>Half the profit. The check helps most before 2026.</td></tr>
+<tr><td>Moving average check on every trade</td><td class="num gain">+₹2,23,273</td><td class="num gain">+₹47,585</td><td>2021 turns positive, but good first trades are lost.</td></tr>
+<tr><td>Moving average: no minimum move</td><td class="num gain">+₹2,04,411</td><td class="num gain">+₹1,49,456</td><td>Better in 2026, worse over all years.</td></tr>
+<tr><td>Moving average: at least 0.06%</td><td class="num gain">+₹1,64,872</td><td class="num gain">+₹50,119</td><td>Worse. So 0.04% is partly luck.</td></tr>
+<tr><td>No back-in-the-box PE</td><td class="num gain">+₹2,09,649</td><td class="num gain">+₹67,961</td><td>A little worse.</td></tr>
+<tr><td>Back-in-the-box PE also as 1st trade</td><td class="num gain">+₹2,47,320</td><td class="num gain">+₹81,566</td><td>About the same.</td></tr>
+<tr><td>Back in the box from below buys a CE too</td><td class="num gain">+₹2,41,673</td><td class="num gain">+₹73,270</td><td>About the same, more trades.</td></tr>
+<tr><td>10 candles back inside before a fresh break</td><td class="num gain">+₹1,11,504</td><td class="num gain">+₹45,236</td><td>Much worse.</td></tr>
+<tr><td>No stop-loss</td><td class="num gain">+₹1,80,167</td><td class="num gain">+₹1,02,613</td><td>Worse over all years.</td></tr>
+<tr><td>Stop-loss 15%</td><td class="num gain">+₹2,33,544</td><td class="num gain">+₹30,584</td><td>A little less profit, but the smallest drawdown: ₹67,957 instead of ₹93,470.</td></tr>
+<tr><td>Stop-loss 30%</td><td class="num gain">+₹1,63,887</td><td class="num gain">+₹66,740</td><td>Worse.</td></tr>
+<tr><td>Target 40% at any time</td><td class="num gain">+₹73,470</td><td class="num gain">+₹33,199</td><td>Much worse. It cuts off the big winners that make most of the money.</td></tr>
+<tr><td>Target 150% at any time</td><td class="num gain">+₹2,51,518</td><td class="num gain">+₹1,09,737</td><td>About the same.</td></tr>
+<tr><td>Target 50% only during the hold</td><td class="num gain">+₹2,13,296</td><td class="num gain">+₹97,371</td><td>A little worse. Half of the trades that reach +50% early finish even higher.</td></tr>
+<tr><td>Target 60% only during the hold</td><td class="num gain">+₹2,48,852</td><td class="num gain">+₹1,12,129</td><td>About the same profit, slightly smaller drawdown.</td></tr>
+<tr><td>RSI exit at 63 (PE 37) instead of 65 (35)</td><td class="num gain">+₹2,56,839</td><td class="num gain">+₹59,606</td><td>About the same.</td></tr>
+<tr><td>RSI exit at 60 (PE 40)</td><td class="num gain">+₹1,43,160</td><td class="num gain">+₹26,235</td><td>Much worse.</td></tr>
+<tr><td>RSI exit only when a candle closes</td><td class="num gain">+₹2,25,145</td><td class="num gain">+₹68,839</td><td>A little worse.</td></tr>
+<tr><td>No trades on expiry days</td><td class="num gain">+₹1,83,323</td><td class="num gain">+₹93,822</td><td>Worse.</td></tr>
+<tr><td>Slippage 1 point instead of 0.5</td><td class="num gain">+₹44,034</td><td class="num gain">+₹32,462</td><td>Most of the profit is gone. Real prices must be close to the tested ones.</td></tr>
+</tbody></table></div>
+<h3>Ideas that are not on the page</h3>
+<ul>
+<li><b>Market structure (change of character).</b> Built, tested and taken out, because too many good trades were lost.</li>
+<li><b>RSI must have reached 65 before a 2nd or 3rd CE.</b> Taken out. It was worse in every version.</li>
+<li><b>Protecting part of a big profit</b> (a trailing stop). It costs money or changes nothing, because many big winners drop first and then go much higher.</li>
+<li><b>Selling when RSI drops a few points from its best.</b> A small drop sells far too early; a large one changes almost nothing.</li>
+<li><b>Skipping breakouts that barely clear the box.</b> Breaks that cleared it by 5% of its height or less made money as a group.</li>
+</ul>
+
+<h2 id="settings">6. Every setting explained</h2>
+<p>In the order of the page. "Your rule" is the value in your original rules. A setting you changed gets a blue border, with your rule shown under it.</p>
+<div class="scroll"><table>
+<thead><tr><th>Setting</th><th>Your rule</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><th colspan="3" class="group">Period</th></tr>
+<tr data-key="from"><td>From</td><td class="keep">2026-01-01</td><td>First day of the test. The data starts on 1 December 2020.</td></tr>
+<tr data-key="to"><td>To</td><td class="keep">2026-12-31</td><td>Last day of the test.</td></tr>
+<tr><th colspan="3" class="group">Box and entry</th></tr>
+<tr data-key="box_start"><td>Box candle starts</td><td class="keep">09:35</td><td>When the box candle starts.</td></tr>
+<tr data-key="box_minutes"><td>Box candle length</td><td class="keep">10 min</td><td>How long the box candle is. 10 means 09:35 to 09:45, 15 means 09:35 to 09:50.</td></tr>
+<tr data-key="signal_tf"><td>Breakout candle</td><td class="keep">3 min</td><td>The candle that has to close outside the box. The moving average uses the same candle.</td></tr>
+<tr data-key="buffer_pts"><td>Close beyond the box by</td><td class="keep">0 pts</td><td>How many NIFTY points past the box the candle must close. 0 means any close outside counts.</td></tr>
+<tr data-key="last_entry"><td>Last entry</td><td class="keep">14:45</td><td>No new trade is bought after this time.</td></tr>
+<tr data-key="max_trades"><td>Most trades a day</td><td class="keep">3</td><td>After this many trades the day is over.</td></tr>
+<tr data-key="reentry"><td>After an exit, buy again on</td><td class="keep">A fresh break or the other side</td><td>What counts as a signal after an exit. <b>A fresh break or the other side:</b> the other side can be bought at once; the same side only after NIFTY has been back and breaks out again. <b>A fresh break only:</b> both sides need a new break. <b>Any close outside the box:</b> every close outside counts.</td></tr>
+<tr data-key="fresh_candles"><td>Candles back inside before a fresh break</td><td class="keep">1</td><td>How many candles in a row must not close beyond that side before a break counts as fresh again.</td></tr>
+<tr data-key="into"><td>When NIFTY comes back into the box</td><td class="keep">Do nothing</td><td><b>From above, buy a PE:</b> one candle closes above the box and the next one closes back inside it, so the breakout failed. <b>Also from below, buy a CE:</b> adds the mirror case. It counts any close outside the box, even one smaller than the points you ask for above.</td></tr>
+<tr data-key="into_from"><td>That back-in-the-box trade is allowed</td><td class="keep">On every trade</td><td>Whether that trade may be the first trade of the day.</td></tr>
+<tr data-key="trend"><td>Moving average trend check</td><td class="keep">Off</td><td>A CE is bought only while the moving average rises, a PE only while it falls. <b>From the 2nd trade</b> leaves the first trade of the day alone. A skipped break is over: that side needs a fresh one.</td></tr>
+<tr data-key="trend_ema"><td>Moving average length</td><td class="keep">9 candles</td><td>Number of candles in the moving average (EMA). 9 candles of 3 minutes is 27 minutes.</td></tr>
+<tr data-key="trend_back"><td>Its direction is taken over</td><td class="keep">10 candles</td><td>Rising or falling means: the average now against its value this many candles ago. 10 candles is 30 minutes.</td></tr>
+<tr data-key="trend_min"><td>It must have moved at least</td><td class="keep">0% of NIFTY</td><td>If the average moved less than this, the market counts as flat and the trade is skipped. 0.04% is about 10 points with NIFTY at 25,000.</td></tr>
+<tr data-key="sides"><td>Options to buy</td><td class="keep">CE and PE</td><td>Buy both, only CE or only PE.</td></tr>
+<tr><th colspan="3" class="group">Option</th></tr>
+<tr data-key="strike_itm"><td>Strike</td><td class="keep">ITM1</td><td>ITM is in the money, OTM is out of the money. Each step is 50 points. ITM3 costs more per lot, but moves more closely with NIFTY.</td></tr>
+<tr data-key="expiry_day"><td>Expiry days</td><td class="keep">Trade</td><td>Trade on expiry days, skip them, or trade only on them.</td></tr>
+<tr><th colspan="3" class="group">First check after entry</th></tr>
+<tr data-key="wait_min"><td>Hold without any exit for</td><td class="keep">60 min</td><td>During this time only a stop-loss or a target can sell.</td></tr>
+<tr data-key="late_from"><td>Late entries start at</td><td class="keep">14:00</td><td>Trades bought from this time on use the shorter hold below.</td></tr>
+<tr data-key="late_wait_min"><td>Hold for late entries</td><td class="keep">15 min</td><td>The hold for those late trades.</td></tr>
+<tr data-key="check_pct"><td>Then exit unless profit is above</td><td class="keep">5%</td><td>When the hold ends, the trade stays only if it is up by more than this.</td></tr>
+<tr><th colspan="3" class="group">After the check</th></tr>
+<tr data-key="fallback_pct"><td>Exit if profit falls back to</td><td class="keep">5%</td><td>After the check, sell when the profit comes back down to this. It can't be higher than the profit needed at the check; raise that one first.</td></tr>
+<tr data-key="rsi_tf"><td>RSI candle</td><td class="keep">15 min</td><td>The NIFTY candle used for RSI.</td></tr>
+<tr data-key="rsi_len"><td>RSI length</td><td class="keep">14</td><td>The usual RSI length.</td></tr>
+<tr data-key="ce_arm"><td>CE: RSI must first reach</td><td class="keep">65</td><td>A candle must <b>close</b> with RSI at this level or higher. Only then can the RSI exit sell a CE.</td></tr>
+<tr data-key="ce_exit"><td>CE: then exit below</td><td class="keep">65</td><td>After that, sell the CE when RSI falls below this.</td></tr>
+<tr data-key="pe_arm"><td>PE: RSI must first drop to</td><td class="keep">35</td><td>The same for a PE: a candle must close with RSI at this level or lower.</td></tr>
+<tr data-key="pe_exit"><td>PE: then exit above</td><td class="keep">35</td><td>After that, sell the PE when RSI rises above this.</td></tr>
+<tr data-key="rsi_check"><td>Check the RSI exit</td><td class="keep">Every minute</td><td><b>Every minute</b> sells as soon as RSI crosses back. <b>When a candle closes</b> waits for the end of the RSI candle.</td></tr>
+<tr data-key="square_off"><td>Close everything at</td><td class="keep">15:15</td><td>Everything still open is sold at this time.</td></tr>
+<tr><th colspan="3" class="group">Extras (not in your rules)</th></tr>
+<tr data-key="sl_pct"><td>Stop-loss from entry</td><td class="keep">Off</td><td>Sell if the option falls this far below the buy price. Works from the first minute, also during the hold.</td></tr>
+<tr data-key="tp_pct"><td>Target from entry</td><td class="keep">Off</td><td>Sell if the option rises this far above the buy price, at any time.</td></tr>
+<tr data-key="hold_tp_pct"><td>Target only during the hold time</td><td class="keep">Off</td><td>A target that counts only during the hold, for a quick jump. After the hold the normal exits take over.</td></tr>
+<tr data-key="box_min_pts"><td>Skip days with a box under</td><td class="keep">Off</td><td>No trades on days with a smaller box.</td></tr>
+<tr data-key="box_max_pts"><td>Skip days with a box over</td><td class="keep">Off</td><td>No trades on days with a bigger box.</td></tr>
+<tr><th colspan="3" class="group">Size and costs</th></tr>
+<tr data-key="lots"><td>Lots</td><td class="keep">1</td><td>More lots multiply the profit, the losses and the costs.</td></tr>
+<tr data-key="lot_size"><td>Lot size</td><td class="keep">65</td><td>The same quantity is used in all years, also when NIFTY's real lot size was different.</td></tr>
+<tr data-key="slippage"><td>Slippage per side</td><td class="keep">0.5 pts</td><td>Points lost on the buy and again on the sell.</td></tr>
+<tr data-key="charges"><td>Brokerage and taxes per lot</td><td class="keep">₹85</td><td>For one complete trade, buy and sell together. With slippage that makes ₹150 a trade for 1 lot.</td></tr>
+</tbody></table></div>
+
+<h2 id="page">7. How to use the page</h2>
+<ol>
+<li><b>Start it.</b> Double-click <code>start_report.cmd</code> in the folder <code>strategy_lab\box935</code>. Keep the black window open; closing it stops the page. After an update, close that window and start it again.</li>
+<li><b>Choose the dates and settings</b> on the left, then press <b>Run backtest</b>.</li>
+<li><b>Look at the result.</b> The top line lists what you changed. Below it are the profit after costs, the trades won, the biggest drawdown, the profit by month, and why trades were closed.</li>
+<li><b>Compare.</b> "Runs so far" lists every run since you opened the page, and "Show" brings one back. <b>Reloading or closing the page clears this list.</b></li>
+<li><b>Go through the trades.</b> Press "Go through them one by one", or click a trade. Use Previous, Next or "Go to trade". Each trade shows the charts, the reason it was sold, and every exit rule in order.</li>
+<li><b>Keep a setup.</b> The settings are in the page's address. Save it as a bookmark to get the same setup back later.</li>
+<li><b>Download CSV</b> gives you the trades for Excel.</li>
+</ol>
+
+<h2 id="care">8. What to be careful with</h2>
+<ul>
+<li><b>Always test all years.</b> Use the link "Use all data" under the dates. 2026 alone looks good with almost any setting.</li>
+<li><b>The best setup is partly luck.</b> We tried many settings and kept the best. In real trading, expect less than the test shows.</li>
+<li><b>The profit per trade is thin.</b> Setup A makes about ₹91 a trade. With 1 point of slippage instead of 0.5, all years together make only ₹44,034.</li>
+<li><b>Losing stretches are long.</b> Setup A fell by ₹93,470 from its best point, with 1 lot. One lot of ITM3 costs about ₹13,000 on average.</li>
+<li><b>Change one thing at a time</b>, and don't add a rule because of a single trade.</li>
+<li><b>Compare with the same number of lots.</b> 3 lots triple the profit, but also the loss.</li>
+<li><b>If you go further</b>, follow it on paper first and compare your real buy and sell prices with the ones on this page.</li>
+</ul>
+</main>
+<script>
+if (location.protocol === "file:") document.querySelectorAll("a.setup").forEach(a => a.replaceWith(a.textContent));   // a saved copy has no page to open
+</script>
+</body>
+</html>
