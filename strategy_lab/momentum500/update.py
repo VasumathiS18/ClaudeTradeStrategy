@@ -291,7 +291,10 @@ def checks(g: Loaded, known: pd.DataFrame, rows: pd.DataFrame | None, days: list
         out += [f"{s} moved {x:+.0%} on {d} after known splits and bonuses. Check for a missing one."
                 for d, s, x in g.report["odd_moves"] if d in when]
     if official:
-        now = pd.read_csv(io.BytesIO(official)).rename(columns=str.strip)
+        try:
+            now = pd.read_csv(io.BytesIO(official)).rename(columns=str.strip)
+        except ValueError:                                 # the new prices are already in place: say so below instead of failing
+            now = pd.DataFrame()
         if "Symbol" not in now or len(now) < 400:
             return out + ["NSE's NIFTY 500 list could not be read, so the members were not compared."]
         joined, left = sorted(set(now["Symbol"]) - members - set(g.report["no_prices"])), sorted(members - set(now["Symbol"]))
