@@ -17,7 +17,7 @@ from strategy_lab.momentum500.report import boot, csv_text, page, run_payload, s
 from strategy_lab.quantman.data import reports_dir
 
 NEARBY = [{"rsi_min": 55}, {"rsi_min": 60}, {"rsi_min": 70}, {"rsi_exit": 50}, {"rsi_exit": 65}, {"ma_len": None}, {"ma_len": 20}, {"ma_len": 100}, {"ma_len": 200},
-          {"max_exits": 1}, {"max_exits": 4}, {"max_exits": 12}, {"slots": 8}, {"slots": 20}, {"rank": "rsi"}, {"last_week": "yes"}, {"stop_pct": 15},
+          {"max_exits": 1}, {"max_exits": 4}, {"max_exits": 12}, {"slots": 8}, {"slots": 20}, {"rank": "rsi"}, {"last_week": "yes"}, {"first_up": "new"}, {"first_up": "none"}, {"stop_pct": 15},
           {"left_index": "sell"}, {"add": "up"}, {"add": "down"}, {"add": "both"}, {"pause": "on"}, {"slippage_pct": 0}, {"slippage_pct": 0.5}]
 
 

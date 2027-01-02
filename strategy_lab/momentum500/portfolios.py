@@ -377,7 +377,8 @@ def plan(g, box: dict, p: dict, cfg: dict, today: date, groups: dict, state: dic
     open_ = [s for s in weak if s in held and not held[s]["now"]]
     left = max(p["max_exits"] - len(gone), 0)
     must = [s for s in held if held[s]["now"]]                                  # stop-loss or left the index: outside the limit
-    scan, paused = screen(then, p, i), p["pause"] == "on" and m.index_below(p["pause_len"], i)
+    sold = [col[s] for s in groups if s in col and s not in held]                # what this portfolio sold earlier
+    scan, paused = screen(then, p, i, sold), p["pause"] == "on" and m.index_below(p["pause_len"], i)
     line = lambda s: {"s": s, "rsi": n2(rsi[col[s]], 1), "close": n2(m.last[i, col[s]] / m.factor[i, col[s]]), "ma": None if ma is None else n2(ma[col[s]] / m.factor[i, col[s]]),
                       "shares": held[s]["shares"] if s in held else 0, "value": held[s]["value"] if s in held else 0, "mom": score(cfg, p, scan, col[s]), "outside": held[s]["outside"] if s in held else False, "to": swap.get(s)}
     sell, wait = open_[:left], open_[left:]

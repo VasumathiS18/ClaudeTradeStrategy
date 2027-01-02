@@ -349,3 +349,23 @@ def test_sold_stocks_are_followed_from_the_sale():
     log = next(e for e in r["log"] if e["i"] == i)
     assert row["instead"] == (m.symbols[log["bought"][0]] if log["bought"] else None)
     assert len(table(x))
+
+
+def test_first_stretch_can_be_skipped_for_stocks_sold_before():
+    n = 400
+    up = np.linspace(100, 200, n)
+    dip = np.r_[np.full(n - 130, 200.0), np.linspace(200, 120, 60), np.linspace(120, 260, 70)]                 # down 6 to 3 months ago, up since
+    m = market({"UP": up, "DIP": dip})
+    ok = lambda sold=(), **kw: screen(m, params(rsi_min=0, **kw), n - 1, sold)["ok"].tolist()
+    assert ok() == ok((1,)) == ok((0,), first_up="new") == [True, False]
+    assert ok((1,), first_up="new") == ok(first_up="none") == [True, True]
+
+
+def test_sold_stocks_come_back_sooner_without_the_first_stretch():
+    m = market({f"S{k}": wave(seed=k, slope=0.001, noise=0.03) for k in range(20)})
+    for start in ("all", "new"):
+        r = simulate(m, params(slots=5, first_up=start), CFG["charges"])
+        for t in r["trades"]:
+            before = {x["s"] for x in r["trades"] if x["i_out"] is not None and x["i_out"] <= t["i_in"]}
+            assert t["steps_in"][0] > 0 or start == "new" and t["s"] in before
+    assert any(t["steps_in"][0] <= 0 for t in r["trades"])

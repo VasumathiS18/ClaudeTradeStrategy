@@ -75,8 +75,8 @@ def rsi_table(x: np.ndarray, n: int) -> np.ndarray:
     return out
 
 
-def screen(m: Market, p: dict, i: int) -> dict:
-    """Both entry filters at the close of session i, for every stock. ok = passes, order = best first."""
+def screen(m: Market, p: dict, i: int, sold=()) -> dict:
+    """Both entry filters at the close of session i, for every stock. ok = passes, order = best first. sold: stocks this portfolio sold earlier."""
     day, now = m.dates[i], m.last[i]
     far = m.price_on(day - pd.DateOffset(months=p["far_months"]))
     mid = m.price_on(day - pd.DateOffset(months=p["mid_months"]))
@@ -88,7 +88,12 @@ def screen(m: Market, p: dict, i: int) -> dict:
         steps = [mid / far - 1, near / mid - 1, now / near - 1]
         in_index = m.member[i] & ~np.isnan(m.close[i])
         strong = in_index & (rsi > p["rsi_min"])
-        ok = strong & (steps[0] > 0) & (steps[1] > 0) & (steps[2] > 0)
+        first = steps[0] > 0
+        if p["first_up"] == "none":
+            first[:] = True
+        elif p["first_up"] == "new":
+            first[list(sold)] = True
+        ok = strong & first & ~np.isnan(ret) & (steps[1] > 0) & (steps[2] > 0)
         if p["last_week"] == "yes":
             ok &= now / week - 1 > 0
     key = ret if p["rank"] == "ret" else rsi
@@ -171,7 +176,7 @@ def simulate(m: Market, p: dict, charges: dict) -> dict:
             selling.pop(s, None)
             sell(s, i, m.last[i, s], "GONE", {})
         if rebalance:
-            scan = screen(m, p, i - 1)
+            scan = screen(m, p, i - 1, {t["s"] for t in trades})
             entry.update(in_index=scan["in_index"], strong=scan["strong"], passed=len(scan["order"]), top=scan["order"][:30])
             total = cash + sum(h["qty"] * m.last[i - 1, s] for s, h in held.items())
             entry["paused"] = paused = p["pause"] == "on" and m.index_below(p["pause_len"], i - 1)

@@ -38,6 +38,7 @@ fields:
       - {key: far_months, label: First stretch starts, unit: months ago, type: int, default: 6, min: 2, max: 24}
       - {key: mid_months, label: Second stretch starts, unit: months ago, type: int, default: 3, min: 1, max: 12}
       - {key: near_weeks, label: Last stretch starts, unit: weeks ago, type: int, default: 4, min: 1, max: 26}
+      - {key: first_up, label: First stretch must be up, type: choice, default: all, choices: [[all, "For every stock"], [new, "Not for stocks sold before"], [none, "Not needed"]]}
       - {key: last_week, label: Last week must be up too, type: choice, default: "no", choices: [["no", "No"], ["yes", "Yes"]]}
   - group: Portfolio
     items:
