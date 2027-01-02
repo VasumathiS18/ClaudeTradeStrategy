@@ -10,7 +10,7 @@ import pandas as pd
 from strategy_lab.momentum500 import defaults
 from strategy_lab.momentum500.engine import Market, simulate, summary
 
-PAGE = Path(__file__).with_name("page.html")
+PAGE = Path(__file__).with_name("page.html").read_text(encoding="utf-8")     # read once, so a running server never mixes versions
 REASONS = {"RULE": "Exit rule", "STOP": "Stop-loss", "LEFT": "Left NIFTY 500", "GONE": "Stopped trading", "OPEN": "Still held"}
 
 
@@ -81,4 +81,4 @@ def boot(cfg: dict, m: Market, first: str, folder: str, **more) -> dict:
 
 def page(data: dict) -> str:
     text = json.dumps(data, separators=(",", ":"), ensure_ascii=False, allow_nan=False).replace("</", "<\\/")
-    return PAGE.read_text(encoding="utf-8").replace("/*BOOT*/null", text)
+    return PAGE.replace("/*BOOT*/null", text)

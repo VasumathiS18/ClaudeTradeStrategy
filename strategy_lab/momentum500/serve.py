@@ -5,16 +5,31 @@
 Only this computer can reach it. It reads saved prices only and never places orders.
 """
 import argparse
+import hashlib
 import json
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from strategy_lab.momentum500 import check_params, load_config
 from strategy_lab.momentum500.data import load
 from strategy_lab.momentum500.report import boot, csv_text, page, run_payload, stock_payload
+
+HERE = Path(__file__).parent
+VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(HERE.iterdir()) if p.suffix in (".py", ".html", ".yaml"))).hexdigest()
+
+
+def same_version(url: str) -> bool:
+    """Does the copy that already holds the port run this code?"""
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{url}/version", timeout=5) as r:
+            return r.read().decode() == VERSION
+    except OSError:
+        return False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -25,6 +40,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             return self.reply(403, "Forbidden", "text/plain")
+        if self.path == "/version":
+            return self.reply(200, VERSION, "text/plain")
         if self.path != "/":
             return self.reply(404, "Not found", "text/plain")
         g = self.got
@@ -98,7 +115,10 @@ def main() -> None:
     try:
         server = Server(("127.0.0.1", a.port), Handler)
     except OSError:
-        print(f"Port {a.port} is in use, so the page is probably already running: {url}")
+        if not same_version(url):
+            sys.exit(f"An older copy of this tool (or another program) is still using {url}.\n"
+                     "Close its black window, then open start_momentum.cmd again.")
+        print(f"The page is already running: {url}")
         if not a.no_browser:
             webbrowser.open(url)
         return

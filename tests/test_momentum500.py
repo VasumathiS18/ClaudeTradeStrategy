@@ -1,3 +1,6 @@
+import threading
+from http.server import BaseHTTPRequestHandler
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -5,7 +8,7 @@ import pytest
 from strategy_lab.indicators.core import rsi
 from strategy_lab.momentum500 import check_params, defaults, load_config
 from strategy_lab.momentum500.data import exact_factor, load, rights_factor
-from strategy_lab.momentum500.serve import Server
+from strategy_lab.momentum500.serve import VERSION, Handler, Server, same_version
 from strategy_lab.momentum500.engine import Market, charge, deepest_fall, rsi_table, screen, simulate, summary
 
 CFG = load_config()
@@ -271,3 +274,15 @@ def test_dropped_browser_connections_stay_quiet(capsys):
         except Exception:
             server.handle_error(None, ("127.0.0.1", 1))
         assert ("Traceback" in capsys.readouterr().err) == shown
+
+
+@pytest.mark.parametrize("handler, same", [(Handler, True), (BaseHTTPRequestHandler, False)])
+def test_an_older_running_copy_is_recognised(handler, same):
+    server = Server(("127.0.0.1", 0), type("Quiet", (handler,), {"log_message": lambda *_: None}))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert same_version(f"http://127.0.0.1:{server.server_port}") is same
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert len(VERSION) == 64
