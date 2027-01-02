@@ -2,7 +2,7 @@
 
     python -m strategy_lab.momentum500.serve     then use http://127.0.0.1:8936 (opens by itself); Ctrl+C stops it
 
-Only this computer can reach it. It reads saved prices only and never places orders.
+Only this computer can reach it. It reads saved prices, downloads new ones from NSE only when "Update prices" is pressed, and never places orders.
 """
 import argparse
 import hashlib
@@ -18,6 +18,7 @@ from pathlib import Path
 from strategy_lab.momentum500 import check_params, load_config
 from strategy_lab.momentum500.data import load
 from strategy_lab.momentum500.report import boot, csv_text, page, run_payload, stock_payload
+from strategy_lab.momentum500.update import update
 
 HERE = Path(__file__).parent
 VERSION = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(HERE.iterdir()) if p.suffix in (".py", ".html", ".yaml"))).hexdigest()
@@ -36,6 +37,7 @@ class Handler(BaseHTTPRequestHandler):
     cfg: dict
     got = None                                             # data.Loaded
     lock = threading.Lock()
+    job = {"running": False, "text": "", "lines": [], "error": None, "last": None}                                # the newest price update
 
     def do_GET(self):
         if not self.allowed():
@@ -51,6 +53,10 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         if not self.allowed() or self.headers.get_content_type() != "application/json" or size > 20000:
             return self.reply(400, {"error": "Bad request"})
+        if self.path == "/api/update":
+            return self.reply(200, self.start_update())
+        if self.path == "/api/update/status":
+            return self.reply(200, self.job)
         try:
             ask, g = json.loads(self.rfile.read(size)), self.got
             p, bad = check_params(self.cfg, ask["params"])
@@ -77,6 +83,29 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:                             # keep serving, and show the reason in the page
             self.reply(500, {"error": f"{type(e).__name__}: {e}"})
             raise
+
+    @classmethod
+    def start_update(cls) -> dict:
+        """Download in the background; the page asks for the status. Runs keep using the old prices until the new ones are loaded."""
+        with cls.lock:
+            if not cls.job["running"]:
+                cls.job = {"running": True, "text": "Starting…", "lines": [], "error": None, "last": None}
+                threading.Thread(target=cls.run_update, daemon=True).start()
+            return cls.job
+
+    @classmethod
+    def run_update(cls) -> None:
+        def say(text):
+            print(text, flush=True)
+            cls.job = {**cls.job, "text": str(text)}
+        try:
+            got, lines = update(cls.cfg, say)
+            with cls.lock:
+                cls.got = got
+            cls.job = {"running": False, "text": "", "lines": lines, "error": None, "last": str(got.market.dates[-1].date())}
+        except Exception as e:                             # show the reason in the page and keep the old prices
+            print(f"Price update failed: {type(e).__name__}: {e}", flush=True)
+            cls.job = {"running": False, "text": "", "lines": [], "error": str(e) or type(e).__name__, "last": None}
 
     def allowed(self) -> bool:
         """Refuse other sites that point a host name at this computer."""

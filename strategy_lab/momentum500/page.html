@@ -145,6 +145,8 @@ dialog h3 { font-size: 14px; margin: 14px 0 4px; }
       <p id="about" class="quiet">Running the first backtest…</p>
       <p id="diff"></p>
     </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><span class="quiet small" id="age"></span>
+    <button type="button" id="update" hidden>Update prices</button></div>
     <button type="button" id="open" aria-expanded="false">Settings</button>
   </header>
   <nav id="tabs" class="bars" role="tablist" aria-label="Views" style="margin: 0" hidden>
@@ -155,6 +157,8 @@ dialog h3 { font-size: 14px; margin: 14px 0 4px; }
     <div class="filters"><h2 style="margin: 0">If you started this portfolio now</h2><div class="right"><button type="button" id="freshCsv">Download CSV</button></div></div>
     <p id="freshSay" style="margin-bottom: 10px"></p><p id="freshWarn" class="loss" style="margin-bottom: 10px" hidden></p>
     <div id="freshList"></div><ul class="facts small quiet" id="freshNote"></ul></section>
+  <section class="card" id="updated" hidden><div class="filters" style="margin: 0"><h2 style="margin: 0" id="updatedHead"></h2><div class="right"><button type="button" id="updatedShut">Close</button></div></div>
+    <ul class="facts" id="updatedLines" style="margin-bottom: 0"></ul></section>
   <div id="report" role="tabpanel" aria-labelledby="t_report" hidden>
     <section class="card tiles" id="tiles" aria-label="Summary"></section>
     <section class="card"><div class="filters"><h2 id="heldName" style="margin: 0"></h2><div class="right"><button type="button" id="heldCsv">Download CSV</button></div></div><div id="held"></div><p class="quiet small" id="heldNote" style="margin-top: 8px"></p></section>
@@ -256,8 +260,7 @@ function drawForm() {
       return make("div", {class: wide ? "row wide" : "row", id: "r_" + f.key},
         make("label", {for: id}, f.label, f.unit && make("span", {class: "quiet"}, ` (${f.unit})`)), input, make("small", {id: "e_" + f.key, hidden: true}));
     });
-    if (g.group === "Period" && !SAVED) rows.push(make("button", {type: "button", class: "text small", click: () => {
-      setForm({...formParams(), from: BOOT.first, to: BOOT.last}); } }, `Use all data: ${dmy(BOOT.first)} to ${dmy(BOOT.last)}`));
+    if (g.group === "Period" && !SAVED) rows.push(make("button", {type: "button", class: "text small", id: "all", click: () => setForm({...formParams(), from: BOOT.first, to: BOOT.last}) }));
     $("#fields").append(make("fieldset", null, make("legend", null, g.group), make("div", null, rows)));
   }
 }
@@ -433,8 +436,8 @@ function openTab(name) {
 function listFresh() {
   const f = R.fresh, p = R.params, buys = f.rows.filter(x => x.state === "buy"), old = Math.floor((Date.now() - Date.parse(f.date)) / 864e5);
   $("#freshSay").textContent = `Based on closing prices of ${dmy(f.date)} and weekly RSI up to the week ending ${f.week ? dmy(f.week) : "unknown"}. ${num(f.passed)} of ${num(f.index)} NIFTY 500 stocks pass both filters. `
-    + `With ${rs(p.capital)} and at most ${p.slots} stocks, the rules would buy these ${buys.length} at the next market open.`;
-  const warn = [f.paused && `Your weak-market setting says do not buy now: NIFTY 50 is below its ${p.pause_len}-day average.`, !SAVED && old > 4 && `These prices are ${old} days old. Update them before using this list.`].filter(Boolean);
+    + `With ${rs(p.capital)} and at most ${p.slots} stocks, the rules would put about ${rs(p.capital / p.slots * (p.add === "off" ? 1 : p.first_pct / 100))} into each of these ${buys.length} at the next market open.`;
+  const warn = [f.paused && `Your weak-market setting says do not buy now: NIFTY 50 is below its ${p.pause_len}-day average.`, !SAVED && old > 4 && `These prices are ${old} days old. Press Update prices before using this list.`].filter(Boolean);
   $("#freshWarn").textContent = warn.join(" ");
   $("#freshWarn").hidden = !warn.length;
   const state = {buy: make("b", {class: "gain"}, "Buy"), next: make("span", {class: "keep quiet"}, "Next in line"), costly: "Skipped: one share costs more than its part"};
@@ -511,7 +514,42 @@ function saveHeld() {
     ...rows, ["Cash", "", "", "", "", "", h.cash], ["Total", "", "", "", "", "", h.total]].map(r => r.join(",")).join("\r\n"), `portfolio_${h.date}.csv`);
 }
 
+/* ---------------------------------------------------------------- new prices */
+function showAge() {
+  $("#age").textContent = `Prices to ${dmy(BOOT.last)}`;
+  if (!SAVED) $("#all").textContent = `Use all data: ${dmy(BOOT.first)} to ${dmy(BOOT.last)}`;
+}
+async function updatePrices() {
+  const button = $("#update"), before = BOOT.last, head = (text, lines = []) => {
+    $("#updated").hidden = false;
+    $("#updatedHead").textContent = text;
+    fill("#updatedLines", lines.map(x => make("li", null, x)));
+  };
+  button.disabled = true;
+  try {
+    let job = await ask("/api/update", {});
+    while (job.running) {
+      head("Updating prices from NSE. You can keep using the page.", [job.text]);
+      await new Promise(done => setTimeout(done, 1000));
+      job = await ask("/api/update/status", {});
+    }
+    if (job.error) return head("The prices were not updated. The old ones are still in use.", [job.error]);
+    BOOT.last = job.last;
+    showAge();
+    head(job.last > before ? `Prices are now up to ${dmy(job.last)}.` : `No newer prices yet. The latest are from ${dmy(job.last)}.`, job.lines);
+    if (!$("#run .main").disabled) await run();
+  } catch (e) {
+    head("The update could not be followed.", [e.message]);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 drawForm();
+showAge();
+$("#update").hidden = SAVED;
+$("#update").addEventListener("click", updatePrices);
+$("#updatedShut").addEventListener("click", () => { $("#updated").hidden = true; });
 setForm(SAVED ? BOOT.run.params : BOOT.defaults);
 $("#form").addEventListener("submit", e => { e.preventDefault(); run(); });
 $("#form").addEventListener("input", () => mark());

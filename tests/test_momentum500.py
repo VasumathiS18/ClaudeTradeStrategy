@@ -315,3 +315,19 @@ def test_an_older_running_copy_is_recognised(handler, same):
         server.shutdown()
         server.server_close()
     assert len(VERSION) == 64
+
+
+def test_price_update_swaps_the_data_only_when_it_works(monkeypatch):
+    from strategy_lab.momentum500 import serve
+    new = type("Got", (), {"market": market({"A": wave()})})()
+    H = type("H", (Handler,), {"cfg": CFG, "got": "old", "lock": threading.Lock()})
+
+    def broken(cfg, say):
+        say("Reading")
+        raise RuntimeError("NSE refused the download")
+    monkeypatch.setattr(serve, "update", broken)
+    H.run_update()
+    assert H.got == "old" and H.job["error"] == "NSE refused the download" and not H.job["running"]
+    monkeypatch.setattr(serve, "update", lambda cfg, say: (new, ["All fine"]))
+    H.run_update()
+    assert H.got is new and H.job["lines"] == ["All fine"] and H.job["last"] == str(new.market.dates[-1].date()) and H.job["error"] is None
