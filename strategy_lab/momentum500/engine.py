@@ -213,7 +213,7 @@ def summary(m: Market, r: dict, p: dict) -> dict:
                               **{n: {"cagr": growth(v[a:b + 1], (when[b] - when[a]).days), "fall": deepest_fall(v[a:b + 1])[0]} for n, v in lines.items()}})
     done = [t for t in r["trades"] if t["why"] != "OPEN"]
     up, down = sum(t["net"] for t in done if t["net"] > 0), -sum(t["net"] for t in done if t["net"] <= 0)
-    out["trades"] = {"closed": len(done), "open": len(r["trades"]) - len(done), "won": sum(t["net"] > 0 for t in done), "factor": up / down if down else None,
+    out["trades"] = {"closed": len(done), "open": len(r["trades"]) - len(done), "won": int(sum(t["net"] > 0 for t in done)), "factor": float(up / down) if down else None,
                      "days": float(np.mean([(m.dates[t["i_out"]] - m.dates[t["i_in"]]).days for t in done])) if done else None,
                      "fees": r["fees"], "invested": float(np.mean(r["invested"] / r["value"]))}
     return out

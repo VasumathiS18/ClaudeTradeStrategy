@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIFTY 500 momentum backtest</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --plane: #f9f9f9; --surface: #fff; --ink: #191919; --ink2: #666; --grid: #e7e7e7; --axis: #c2c2c2; --edge: rgba(11,11,11,.13);
+  --link: #1f6fc9; --line: #257de0; --up: #089981; --down: #f23645; --gain: #00695c; --loss: #b42324;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --wash: rgba(37,125,224,.16); --hold: rgba(11,11,11,.07); --note: #fff6dd;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747; --edge: rgba(255,255,255,.14);
+    --link: #6fb1f5; --line: #338ced; --gain: #4fc3ad; --loss: #ff8a84;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --wash: rgba(51,140,237,.26); --hold: rgba(255,255,255,.09); --note: #3a300f;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; display: grid; grid-template-columns: 336px minmax(0, 1fr); background: var(--plane); color: var(--ink); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+h1 { font-size: 22px; line-height: 1.25; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 10px; }
+p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { min-height: 34px; padding: 5px 12px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ink2); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: #1f6fc9; border-color: #1f6fc9; color: #fff; font-weight: 600; }
+button.main:hover:not(:disabled) { background: #195ca8; }
+button.text { min-height: 0; padding: 0; border: 0; background: none; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+button[aria-pressed=true] { border-color: var(--link); color: var(--link); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.quiet { color: var(--ink2); }
+.small { font-size: 12.5px; }
+.gain { color: var(--gain); }
+.loss { color: var(--loss); }
+
+aside { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--edge); }
+aside h2 { margin: 0; padding: 16px 16px 4px; }
+aside fieldset { border: 0; border-bottom: 1px solid var(--edge); margin: 0; padding: 8px 16px 12px; min-width: 0; }
+aside legend { float: left; width: 100%; padding: 6px 0 2px; font-weight: 600; }
+aside legend + * { clear: both; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 134px; gap: 2px 10px; align-items: center; margin: 7px 0; }
+.row.wide { grid-template-columns: minmax(0, 1fr); }
+.row input, .row select, .filters select, #jump input { width: 100%; min-height: 32px; padding: 4px 7px; border: 1px solid var(--axis); border-radius: 6px; background: var(--plane); }
+.row.changed input, .row.changed select { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.row [aria-invalid=true], .row.changed [aria-invalid=true] { border-color: var(--loss); box-shadow: inset 0 0 0 1px var(--loss); }
+.row small { grid-column: 1 / -1; color: var(--ink2); }
+.row small.bad { color: var(--loss); }
+#run { position: sticky; bottom: 0; padding: 12px 16px; background: var(--surface); border-top: 1px solid var(--edge); display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+#say { grid-column: 1 / -1; }
+#say.bad { color: var(--loss); }
+#open { display: none; }
+
+main { padding: 20px 24px 48px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+#report { display: grid; gap: 16px; min-width: 0; }
+main > header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: start; justify-content: space-between; }
+.card { background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; padding: 16px; min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; padding: 0; overflow: hidden; background: var(--edge); }
+.tiles > div { background: var(--surface); padding: 12px 16px; }
+.tiles b { display: block; font-size: 22px; font-weight: 600; line-height: 1.3; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 7px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--grid); }
+th { color: var(--ink2); font-weight: 500; font-size: 12.5px; white-space: nowrap; vertical-align: bottom; }
+th button.text { color: inherit; text-decoration: none; }
+th[aria-sort] button.text { color: var(--ink); font-weight: 600; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.num button.text { text-align: right; }
+.keep { white-space: nowrap; }
+.text2 { min-width: 230px; }
+.bar { position: relative; width: 120px; height: 12px; margin-top: 4px; background: linear-gradient(var(--axis), var(--axis)) 50% 0 / 1px 100% no-repeat; }
+.bar i { position: absolute; top: 0; height: 100%; }
+.bars { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--link); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 8px; }
+.filters label { display: grid; gap: 2px; font-size: 12.5px; color: var(--ink2); }
+.filters select { color: var(--ink); min-width: 130px; }
+.filters .right { margin-left: auto; display: flex; gap: 8px; }
+svg { display: block; }
+svg text { font: 12px system-ui, "Segoe UI", sans-serif; fill: var(--ink2); }
+svg .strong { fill: var(--ink); font-weight: 600; }
+svg .end { text-anchor: end; }
+svg .mid { text-anchor: middle; }
+svg .halo { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.gridline { stroke: var(--grid); }
+.axis { stroke: var(--axis); }
+.level { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.curve { fill: none; stroke: var(--line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.up { fill: var(--up); }
+.down { fill: var(--down); }
+.dot { stroke: var(--surface); stroke-width: 2; }
+.wash { fill: var(--wash); }
+.hold { fill: var(--hold); }
+.deal { stroke: var(--ink); stroke-width: 1.5; fill: none; }
+.cross { stroke: var(--ink2); fill: none; }
+#tip { position: fixed; z-index: 5; pointer-events: none; padding: 7px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--axis); box-shadow: 0 3px 12px rgba(0,0,0,.18); font-size: 13px; }
+
+
+.scrolly { max-height: 70vh; overflow: auto; }
+.scrolly thead th { position: sticky; top: 0; background: var(--surface); box-shadow: inset 0 -1px var(--axis); }
+#trades tbody tr { cursor: pointer; }
+#trades tbody tr:hover { background: var(--plane); }
+.line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 6px; color: var(--ink2); }
+.key i { display: inline-block; width: 16px; height: 3px; margin-right: 6px; vertical-align: 4px; border-radius: 2px; }
+.chart { min-height: 120px; }
+dialog { width: min(1100px, 96vw); max-height: 94vh; padding: 16px 20px; border: 1px solid var(--axis); border-radius: 10px; background: var(--surface); color: var(--ink); }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+dialog header { display: flex; gap: 12px; justify-content: space-between; align-items: start; margin-bottom: 10px; }
+dialog h3 { font-size: 14px; margin: 14px 0 4px; }
+@media (max-width: 900px) {
+  body { display: block; }
+  aside { position: static; height: auto; display: none; border-right: 0; border-bottom: 1px solid var(--edge); }
+  aside.open { display: block; }
+  #open { display: block; }
+  main { padding: 14px 12px 40px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<aside id="panel">
+  <h2>Settings</h2>
+  <form id="form" novalidate>
+    <fieldset id="fields" style="display: contents"></fieldset>
+    <div id="run">
+      <p id="say" class="small" role="status"></p>
+      <button class="main">Run backtest</button>
+      <button type="button" id="reset">Reset to my rules</button>
+    </div>
+  </form>
+</aside>
+<main>
+  <header>
+    <div>
+      <h1>NIFTY 500 momentum, shares only</h1>
+      <p id="about" class="quiet">Running the first backtest…</p>
+      <p id="diff"></p>
+    </div>
+    <button type="button" id="open" aria-expanded="false">Settings</button>
+  </header>
+  <div id="report" hidden>
+    <section class="card tiles" id="tiles" aria-label="Summary"></section>
+    <section class="card"><h2>Value of the portfolio</h2><div class="key" id="key"></div><div id="value" class="chart"></div>
+      <h2 style="margin-top: 16px">Fall from the highest value so far</h2><div id="falls" class="chart"></div></section>
+    <section class="card"><h2>Year by year</h2><div id="years"></div></section>
+    <section class="card"><h2>Does it hold up in both halves?</h2><div id="halves"></div></section>
+    <section class="card" id="log" hidden><h2>Runs so far</h2><div id="runs"></div>
+      <p class="quiet small" style="margin-top: 8px">A setting picked because it did best in one period often does worse in the next. Look for settings that work in both halves.</p></section>
+    <section class="card"><h2>Trades</h2>
+      <div class="filters"><label>Result<select id="f_net"><option value="">All</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
+        <label>Why it ended<select id="f_why"></select></label><div class="right"><button type="button" id="csv">Download CSV</button></div></div>
+      <p id="shown" style="margin-bottom: 6px"></p><div id="trades" class="scrolly"></div></section>
+    <section class="card"><h2>Monthly rebalances</h2><div id="months" class="scrolly"></div></section>
+    <section class="card"><h2>Prices and assumptions</h2><ul class="facts" id="notes"></ul></section>
+  </div>
+</main>
+<dialog id="viewer" aria-labelledby="name"><header><div><h2 id="name" style="margin: 0"></h2><p id="why"></p></div><button type="button" id="shut">Close</button></header>
+  <div id="facts"></div><h3 id="h1"></h3><div id="c1" class="chart"></div><h3 id="h2"></h3><div id="c2" class="chart"></div></dialog>
+<div id="tip" hidden></div>
+<script>
+"use strict";
+const BOOT = /*BOOT*/null;
+const START = "double-click start_momentum.cmd in the strategy_lab\\momentum500 folder";
+if (!BOOT) {
+  document.body.textContent = `To see the page, ${START}.`;
+  throw new Error("No data: this is only the template");
+}
+const SAVED = "run" in BOOT;
+const FIELDS = BOOT.fields.flatMap(g => g.items);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/* ---------------------------------------------------------------- helpers */
+const $ = q => document.querySelector(q);
+const make = (tag, attrs, ...kids) => dress(document.createElement(tag), attrs, kids);
+const S = (tag, attrs, ...kids) => dress(document.createElementNS("http://www.w3.org/2000/svg", tag), attrs, kids);
+function dress(node, attrs, kids) {
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (typeof v === "function") node.addEventListener(k, v);
+    else if (v !== false && v != null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.flat(9).filter(x => x != null && x !== false));
+  return node;
+}
+const num = (v, d = 0) => (v < 0 ? "\u2212" : "") + Math.abs(v).toLocaleString("en-IN", {minimumFractionDigits: d, maximumFractionDigits: d});
+const whole = v => Math.sign(v) * Math.round(Math.abs(v)) || 0;
+const rs = v => num(whole(v)).replace(/^(\u2212?)/, "$1\u2060₹");             // the joiner keeps sign and amount on one line
+const plus = v => (whole(v) > 0 ? "+\u2060" : "") + rs(v);
+const cash = v => make("span", {class: v > 0 ? "gain" : v < 0 ? "loss" : ""}, plus(v));
+const pt = v => num(v / 100, 2);                           // prices arrive in paise
+const pct = (v, base) => (v >= base ? "+" : "\u2212") + Math.abs((v - base) / base * 100).toFixed(1) + "%";
+const clock = t => String(Math.floor((t + 555) / 60)).padStart(2, "0") + ":" + String((t + 555) % 60).padStart(2, "0");
+const minute = s => +s.slice(0, 2) * 60 + +s.slice(3) - 555;
+const month = iso => MONTHS[iso.slice(5, 7) - 1];
+const dmy = iso => `${+iso.slice(8)} ${month(iso)} ${iso.slice(0, 4)}`;
+const weekday = iso => DAYS[new Date(iso + "T00:00Z").getUTCDay()];
+const nth = k => k + (["th", "st", "nd", "rd"][k % 100 > 10 && k % 100 < 14 ? 0 : k % 10] || "th");
+function compact(v, top = v) {                             // one unit per axis, set by its largest value
+  const a = Math.abs(top), [d, u] = a >= 1e7 ? [1e7, " Cr"] : a >= 1e5 ? [1e5, "L"] : a >= 1e4 ? [1e3, "K"] : [1, ""];
+  return v ? (v < 0 ? "\u2212" : "") + "₹" + (Math.abs(v) / d).toLocaleString("en-IN", {maximumFractionDigits: d > 1 ? 1 + (d >= 1e5) : 0}) + u : "0";
+}
+function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw * .999);
+  const out = [];
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + step * 1e-9; k++) out.push(k * step);
+  return out;
+}
+function table(cols, rows) {
+  return make("div", {class: "scroll"}, make("table", null,
+    cols.some(c => c[0]) && make("thead", null, make("tr", null, cols.map(([h, c]) => make("th", {class: c, scope: "col"}, h)))),
+    make("tbody", null, rows.map(r => make("tr", null, r.map((x, i) => make("td", {class: cols[i][1]}, x)))))));
+}
+const fill = (q, ...kids) => $(q).replaceChildren(...kids.flat(9).filter(x => x != null && x !== false));
+
+/* ---------------------------------------------------------------- parameters */
+const box = f => $("#p_" + f.key);
+const plain = (f, v) => v == null || v === "" ? "" : f.type === "int" || f.type === "number" ? String(+v) : String(v);
+const differs = (f, a, b) => plain(f, a) !== plain(f, b);
+const formParams = () => Object.fromEntries(FIELDS.map(f => [f.key, box(f).value === "" ? null : box(f).value]));
+function words(f, v) {
+  if (v == null || v === "") return "off";
+  if (f.type === "choice") return f.choices.find(c => String(c[0]) === String(v))[1];
+  if (f.type === "date") return dmy(v);
+  return f.unit === "₹" ? "₹" + v : f.unit === "%" ? v + "%" : f.unit ? `${v} ${f.unit}` : String(v);
+}
+const changes = p => FIELDS.filter(f => f.type !== "date" && differs(f, p[f.key], BOOT.defaults[f.key]))
+  .map(f => `${f.label} ${words(f, p[f.key])} (was ${words(f, BOOT.defaults[f.key])})`);
+const period = p => `${dmy(p.from)} to ${dmy(p.to)}`;
+
+function drawForm() {
+  for (const g of BOOT.fields) {
+    const rows = g.items.map(f => {
+      const id = "p_" + f.key, kind = {date: "date", time: "time", choice: "select"}[f.type] || "number";
+      const input = kind === "select" ? make("select", {id, "aria-describedby": "e_" + f.key}, f.choices.map(([v, name]) => make("option", {value: v}, name)))
+        : make("input", {id, type: kind, min: f.min, max: f.max, step: f.type === "number" ? "any" : null, placeholder: f.optional ? "Off" : null,
+                         "aria-describedby": "e_" + f.key});
+      const wide = kind === "select" && f.choices.some(c => c[1].length > 16);
+      return make("div", {class: wide ? "row wide" : "row", id: "r_" + f.key},
+        make("label", {for: id}, f.label, f.unit && make("span", {class: "quiet"}, ` (${f.unit})`)), input, make("small", {id: "e_" + f.key, hidden: true}));
+    });
+    if (g.group === "Period" && !SAVED) rows.push(make("button", {type: "button", class: "text small", click: () => {
+      setForm({...formParams(), from: BOOT.first, to: BOOT.last}); } }, `Use all data: ${dmy(BOOT.first)} to ${dmy(BOOT.last)}`));
+    $("#fields").append(make("fieldset", null, make("legend", null, g.group), make("div", null, rows)));
+  }
+}
+function setForm(p) {
+  for (const f of FIELDS) box(f).value = p[f.key] ?? "";
+  mark();
+}
+function mark(bad = {}) {                                  // what differs from your rules, what is wrong, and whether a run is due
+  const now = formParams();
+  for (const f of FIELDS) {
+    const changed = f.type !== "date" && differs(f, now[f.key], BOOT.defaults[f.key]), note = $("#e_" + f.key);
+    $("#r_" + f.key).classList.toggle("changed", changed);
+    note.textContent = bad[f.key] || (changed ? `Your rule: ${words(f, BOOT.defaults[f.key])}` : "");
+    note.className = bad[f.key] ? "bad" : "";
+    note.hidden = !note.textContent;
+    box(f).setAttribute("aria-invalid", !!bad[f.key]);
+  }
+  if (!SAVED) say(Object.keys(bad).length ? "Correct the marked fields." : R && FIELDS.some(f => differs(f, now[f.key], R.params[f.key]))
+    ? "Parameters changed. Run the backtest to update the report." : "", Object.keys(bad).length);
+}
+function say(text, bad) {
+  $("#say").textContent = text;
+  $("#say").classList.toggle("bad", !!bad);
+}
+
+
+const widths = new ResizeObserver(all => all.forEach(x => { if (x.target.wide !== x.contentRect.width) { x.target.wide = x.contentRect.width; x.target.paint(); } }));
+function onWidth(q, chart) {                               // draw now, and again when the space changes
+  const host = $(q);
+  host.paint = () => host.clientWidth && host.replaceChildren(chart(host.clientWidth));
+  host.wide = host.clientWidth;
+  widths.observe(host);
+  host.paint();
+}
+function tip(e, head, ...lines) {
+  const t = $("#tip");
+  t.replaceChildren(make("b", null, head), ...lines.map(x => make("div", null, x)));
+  t.hidden = false;
+  t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + "px";
+  t.style.top = Math.max(8, e.clientY - t.offsetHeight - 12) + "px";
+}
+const untip = () => { $("#tip").hidden = true; };
+
+
+/* ---------------------------------------------------------------- running */
+let R = null;
+const runs = [];
+async function ask(path, body) {
+  let r;
+  try {
+    r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  } catch {
+    throw new Error(`The local server is not running. To start it again, ${START}.`);
+  }
+  if (r.headers.get("Content-Type").startsWith("text/csv")) return r.text();
+  const out = await r.json();
+  if (!r.ok && !out.fields) throw new Error(out.error);
+  return out;
+}
+async function run() {
+  const button = $("#run .main");
+  button.disabled = true;
+  button.textContent = "Running…";
+  try {
+    const out = await ask("/api/run", {params: formParams()});
+    if (out.fields) {
+      mark(out.fields);
+      $("#panel").classList.add("open");
+      box(FIELDS.find(f => out.fields[f.key])).focus();
+      return;
+    }
+    runs.push(out);
+    draw(out);
+    $("#panel").classList.remove("open");
+  } catch (e) {
+    say(e.message, true);
+    if (!R) $("#about").textContent = e.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Run backtest";
+  }
+}
+
+/* ---------------------------------------------------------------- report */
+const NAMES = {strategy: "This strategy"}, COLORS = ["--s1", "--s2", "--s3"];
+const named = k => NAMES[k] || k, color = k => `var(${COLORS[Object.keys(R.lines).indexOf(k)]})`;
+const pc = (v, d = 1) => v == null ? "" : num(+(v * 100).toFixed(d), d) + "%";
+const tone = v => make("span", {class: v > 0 ? "gain" : v < 0 ? "loss" : ""}, (v > 0 ? "+" : "") + pc(v));
+function draw(r) {
+  R = r;
+  const p = R.params, diff = changes(p), s = R.summary, t = s.trades, names = Object.keys(R.lines);
+  setForm(p);
+  const end = R.dates[R.dates.length - 1];
+  $("#about").textContent = `${dmy(R.dates[0])} to ${dmy(end)}, ${rs(p.capital)} at the start, at most ${p.slots} stocks`;
+  $("#diff").textContent = diff.length ? `Changed from your rules: ${diff.join("; ")}.` : "These are your original rules.";
+  $("#report").hidden = false;
+  const me = s.strategy, final = R.lines.strategy[R.lines.strategy.length - 1];
+  const tile = (name, value, sub, cls) => make("div", null, make("span", {class: "quiet"}, name), make("b", {class: cls}, value), make("span", {class: "quiet small"}, sub));
+  const others = f => names.slice(1).map(k => `${k} ${f(s[k])}`).join(", ");
+  fill("#tiles",
+    tile("Return a year", pc(me.cagr), others(x => pc(x.cagr)), me.cagr > 0 ? "gain" : "loss"),
+    tile("Value at the end", rs(final), `Profit after costs ${plus(final - p.capital)}`),
+    tile("Largest fall", pc(me.fall), others(x => pc(x.fall))),
+    tile("Trades won", t.closed ? pc(t.won / t.closed) : "None", `${num(t.won)} of ${num(t.closed)} closed, ${num(t.open)} still held`),
+    tile("Profit factor", t.factor ? t.factor.toFixed(2) : "None", "₹ won for every ₹1 lost"),
+    tile("Average time held", t.days ? `${num(t.days)} days` : "None", "Closed trades"),
+    tile("Money in stocks", pc(t.invested, 0), "On an average day; the rest is cash"),
+    tile("Charges", rs(t.fees), `Plus ${p.slippage_pct}% slippage on each side`));
+  fill("#key", names.map(k => make("span", null, make("i", {style: `background:${color(k)}`}), named(k))));
+  onWidth("#value", w => lineChart(w, R.dates, names.map(k => [named(k), R.lines[k], color(k)]), {fmt: v => compact(v), full: rs, label: "Portfolio value by day"}));
+  const under = v => { let top = R.params.capital; return v.map(x => { top = Math.max(top, x); return x / top - 1; }); };
+  onWidth("#falls", w => lineChart(w, R.dates, names.map(k => [named(k), under(R.lines[k]), color(k)]), {h: 170, fmt: v => pc(v, 0), full: v => pc(v), top: 0, label: "Fall from the highest value"}));
+  fill("#years", table([["Year"], ...names.map(k => [named(k), "num"]), ...names.slice(1).map(k => [`Ahead of ${k}`, "num"])],
+    s.years.map(y => [String(y.year), ...names.map(k => tone(y[k])), ...names.slice(1).map(k => tone(y.strategy - y[k]))])));
+  fill("#halves", table([["Period"], ...names.flatMap(k => [[`${named(k)}: a year`, "num"], ["Largest fall", "num"]])],
+    s.halves.map(h => [`${dmy(h.from)} to ${dmy(h.to)}`, ...names.flatMap(k => [tone(h[k].cagr), pc(h[k].fall)])])));
+  $("#log").hidden = runs.length < 2;
+  fill("#runs", table([["Run", "num"], ["Changed from your rules"], ["Period", "keep"], ["Return a year", "num"], ["Largest fall", "num"], ["First half", "num"], ["Second half", "num"], ["Won", "num"], [""]],
+    runs.map((r, i) => [String(i + 1), changes(r.params).join("; ") || "Nothing", period(r.params), tone(r.summary.strategy.cagr), pc(r.summary.strategy.fall),
+      ...r.summary.halves.map(h => tone(h.strategy.cagr)), r.summary.trades.closed ? pc(r.summary.trades.won / r.summary.trades.closed) : "",
+      r === R ? make("span", {class: "quiet keep"}, "On screen") : make("button", {type: "button", class: "text keep", click: () => draw(r)}, "Show")]).reverse()));
+  fill("#f_why", make("option", {value: ""}, "All"), Object.entries(R.reasons).filter(([k]) => R.trades.some(t => t.why === k)).map(([k, v]) => make("option", {value: k}, v)));
+  listTrades();
+  const many = x => x.length ? x.join(", ") : "\u2013";
+  fill("#months", table([["Date", "keep"], ["Bought"], ["Sold"], ["Due to sell, waiting for the limit"], ["RSI passed", "num"], ["Both filters", "num"], ["Held after", "num"]],
+    [...R.log].reverse().map(e => [dmy(e.d), many(e.in), many(e.out), many(e.wait), num(e.strong), num(e.passed), num(e.held)])));
+  const n = R.notes;
+  fill("#notes", [
+    `Prices come from ${BOOT.folder} and run to ${dmy(BOOT.last)}. They are NSE's own daily files, adjusted for splits and bonuses.`,
+    "Only stocks that were in the NIFTY 500 on the day are bought, including ones that left the index or stopped trading later.",
+    "Decisions use closes up to the last session of the month, and orders fill at the next morning's open. Weekly RSI uses finished weeks only.",
+    "Each new stock gets an equal share of the portfolio's value that day. Stocks already held are not topped up or trimmed.",
+    "Empty places are filled at each rebalance when stocks pass both filters. Otherwise the money waits in cash and earns nothing.",
+    "Dividends are left out for the strategy and for both indices. Income tax is not included: profits on shares held under a year are taxed.",
+    ...(n.lines || [])].map(x => make("li", null, x)));
+}
+function lineChart(w, days, series, o) {
+  const h = o.h || 280, L = 58, E = 12, T = 12, B = 24, n = days.length, all = series.flatMap(s => s[1]).filter(v => v != null);
+  let lo = Math.min(...all, ...(o.marks || []).map(m => m[0])), hi = o.top ?? Math.max(...all, ...(o.marks || []).map(m => m[0]));
+  const pad = (hi - lo) * .05 || 1;
+  lo -= pad; if (o.top == null) hi += pad;
+  const X = i => L + (n > 1 ? i / (n - 1) : .5) * (w - L - E), Y = v => T + (hi - v) / (hi - lo) * (h - T - B);
+  const svg = S("svg", {width: w, height: h, role: "img", "aria-label": o.label});
+  for (const v of ticks(lo, hi, 5)) svg.append(S("line", {x1: L, x2: w - E, y1: Y(v), y2: Y(v), class: "gridline"}), S("text", {x: L - 8, y: Y(v) + 4, class: "end"}, o.fmt(v)));
+  const firsts = days.flatMap((d, i) => i && d.slice(0, 7) !== days[i - 1].slice(0, 7) ? [i] : []), every = [1, 2, 3, 6, 12, 24].find(k => firsts.length / k * 44 <= w - L) || 24;
+  for (const i of firsts) if ((days[i].slice(5, 7) - 1) % Math.min(every, 12) === 0) svg.append(S("text", {x: X(i), y: h - 6, class: "mid"}, days[i].slice(5, 7) === "01" ? days[i].slice(0, 4) : month(days[i])));
+  for (const [v, name] of o.marks || []) svg.append(S("line", {x1: L, x2: w - E, y1: Y(v), y2: Y(v), class: "level"}), S("text", {x: w - E, y: Y(v) - 5, class: "end halo"}, name));
+  for (const [, vs, c] of [...series].reverse()) {
+    let d = "", pen = false;
+    vs.forEach((v, i) => { if (v == null) { if (!o.join) pen = false; } else { d += `${pen ? "L" : "M"}${X(i).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; } });
+    svg.append(S("path", {class: "line", style: `stroke:${c}`, d}));
+  }
+  for (const [i, name] of o.events || []) svg.append(S("line", {x1: X(i), x2: X(i), y1: T, y2: h - B, class: "deal"}), S("text", {x: X(i) + (X(i) > w - 70 ? -5 : 5), y: T + 11, class: "strong halo" + (X(i) > w - 70 ? " end" : "")}, name));
+  const cross = S("line", {y1: T, y2: h - B, class: "cross", visibility: "hidden"});
+  svg.append(cross);
+  svg.addEventListener("pointermove", e => {
+    const i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - svg.getBoundingClientRect().left - L) / (w - L - E) * (n - 1))));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    tip(e, dmy(days[i]), ...series.map(([name, vs]) => { let k = i; while (o.join && k > 0 && vs[k] == null) k--; return `${name}: ${vs[k] == null ? "no price" : o.full(vs[k])}`; }));
+  });
+  svg.addEventListener("pointerleave", () => { untip(); cross.setAttribute("visibility", "hidden"); });
+  return svg;
+}
+function listTrades() {
+  const a = $("#f_net").value, b = $("#f_why").value;
+  const list = R.trades.filter(t => (!a || (t.net > 0) === (a === "won")) && (!b || t.why === b)), total = list.reduce((x, t) => x + t.net, 0);
+  fill("#shown", `${num(list.length)} of ${num(R.trades.length)} trades, profit after costs `, cash(total));
+  fill("#trades", make("table", null, make("thead", null, make("tr", null, [["Stock"], ["Bought"], ["Sold"], ["Buy", "num"], ["Sell", "num"], ["Return", "num"], ["Profit", "num"], ["Why it ended"]]
+    .map(([x, c]) => make("th", {scope: "col", class: c}, x)))), make("tbody", null, list.map(t => make("tr", {click: () => show(t)},
+      make("td", {class: "keep"}, make("button", {type: "button", class: "text"}, t.s)), make("td", {class: "keep"}, dmy(t.in)), make("td", {class: "keep"}, t.out ? dmy(t.out) : "Held"),
+      make("td", {class: "num"}, num(t.buy, 2)), make("td", {class: "num"}, num(t.sell, 2)), make("td", {class: "num"}, tone(t.net / t.spent)), make("td", {class: "num"}, cash(t.net)),
+      make("td", null, make("b", null, R.reasons[t.why]), make("div", {class: "quiet small"}, t.text)))))));
+}
+async function show(t) {
+  let x;
+  try { x = SAVED ? BOOT.stocks[t.n] : await ask("/api/stock", {params: R.params, s: t.s, in: t.in, out: t.out}); } catch (e) { return say(e.message, true); }
+  const p = R.params;
+  fill("#name", t.s + " ", tone(t.net / t.spent));
+  $("#why").textContent = `${R.reasons[t.why]}. ${t.text}`;
+  fill("#facts", table([["Bought"], ["Shares", "num"], ["Money put in", "num"], ["Profit after costs", "num"], ["Rank that day", "num"], ["Weekly RSI", "num"], [`${p.far_months}-month return`, "num"], ["Three stretches", "num"]],
+    [[`${dmy(t.in)} at ${num(t.paid, 2)}`, num(t.shares), rs(t.spent), cash(t.net), num(t.rank), num(t.rsi, 1), pc(t.ret / 100), t.steps.map(v => pc(v / 100)).join(", ")]]));
+  const at = d => x.dates.indexOf(d), events = [[at(t.in), "Bought"], t.out && [at(t.out), "Sold"]].filter(e => e && e[0] >= 0);
+  const weekly = Array(x.dates.length).fill(null);
+  for (const [i, v] of x.rsi) weekly[i] = v;
+  $("#viewer").showModal();
+  $("#h1").textContent = "Daily close, adjusted" + (p.ma_len ? ` (orange: ${p.ma_len}-day average)` : "");
+  onWidth("#c1", w => lineChart(w, x.dates, [["Close", x.close, "var(--s1)"], ...(x.ma.length ? [[`${p.ma_len}-day average`, x.ma, "var(--s2)"]] : [])], {h: 260, fmt: v => num(v), full: v => num(v, 2), events, join: true, label: "Daily close"}));
+  $("#h2").textContent = `Weekly RSI (${p.rsi_len})`;
+  onWidth("#c2", w => lineChart(w, x.dates, [["Weekly RSI", weekly, "var(--s1)"]], {h: 170, fmt: v => num(v), full: v => num(v, 1), events, join: true, label: "Weekly RSI",
+    marks: p.rsi_min === p.rsi_exit ? [[p.rsi_min, `Buy and exit ${p.rsi_min}`]] : [[p.rsi_min, `Buy above ${p.rsi_min}`], [p.rsi_exit, `Exit below ${p.rsi_exit}`]]}));
+}
+async function saveCsv() {
+  try {
+    const text = SAVED ? BOOT.csv : await ask("/api/csv", {params: R.params});
+    const a = make("a", {href: URL.createObjectURL(new Blob(["\ufeff" + text], {type: "text/csv"})), download: `momentum_${R.params.from}_to_${R.params.to}.csv`});
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) { say(e.message, true); }
+}
+
+drawForm();
+setForm(SAVED ? BOOT.run.params : BOOT.defaults);
+$("#form").addEventListener("submit", e => { e.preventDefault(); run(); });
+$("#form").addEventListener("input", () => mark());
+$("#reset").addEventListener("click", () => { setForm(BOOT.defaults); run(); });
+$("#open").addEventListener("click", () => $("#open").setAttribute("aria-expanded", $("#panel").classList.toggle("open")));
+$("#f_net").addEventListener("change", listTrades);
+$("#f_why").addEventListener("change", listTrades);
+$("#csv").addEventListener("click", saveCsv);
+$("#shut").addEventListener("click", () => $("#viewer").close());
+if (SAVED) {
+  for (const x of document.querySelectorAll("#form input, #form select, #form button")) x.disabled = true;
+  say("This is a saved copy. Settings can be changed in the version on your computer.");
+  draw(BOOT.run);
+} else run();
+
+</script>
+</body>
+</html>

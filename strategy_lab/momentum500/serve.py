@@ -1,0 +1,111 @@
+"""Local server behind the page: runs the backtest with the settings you pick.
+
+    python -m strategy_lab.momentum500.serve     then use http://127.0.0.1:8936 (opens by itself); Ctrl+C stops it
+
+Only this computer can reach it. It reads saved prices only and never places orders.
+"""
+import argparse
+import json
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from strategy_lab.momentum500 import check_params, load_config
+from strategy_lab.momentum500.data import load
+from strategy_lab.momentum500.report import boot, csv_text, page, run_payload, stock_payload
+
+
+class Handler(BaseHTTPRequestHandler):
+    cfg: dict
+    got = None                                             # data.Loaded
+    lock = threading.Lock()
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.reply(403, "Forbidden", "text/plain")
+        if self.path != "/":
+            return self.reply(404, "Not found", "text/plain")
+        g = self.got
+        self.reply(200, page(boot(self.cfg, g.market, g.first, g.folder)), "text/html; charset=utf-8")
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length") or 0)
+        if not self.allowed() or self.headers.get_content_type() != "application/json" or size > 20000:
+            return self.reply(400, {"error": "Bad request"})
+        try:
+            ask, g = json.loads(self.rfile.read(size)), self.got
+            p, bad = check_params(self.cfg, ask["params"])
+            if not bad and p["from"] < g.first:
+                bad["from"] = f"Prices and index lists allow {g.first} or later"
+            if not bad and p["from"] > str(g.market.dates[-1].date()):
+                bad["from"] = f"Prices end on {g.market.dates[-1].date()}"
+            if bad:
+                return self.reply(422, {"fields": bad})
+            with self.lock:
+                if self.path == "/api/run":
+                    t0, out = time.time(), run_payload(g.market, p, self.cfg["charges"], g.notes)
+                    print(f"{p['from']} to {p['to']}: {out['summary']['strategy']['cagr']:+.1%} a year, {len(out['trades'])} trades ({time.time() - t0:.1f}s)", flush=True)
+                    return self.reply(200, out)
+                if self.path == "/api/stock":
+                    return self.reply(200, stock_payload(g.market, p, ask["s"], ask["in"], ask["out"]))
+                if self.path == "/api/csv":
+                    return self.reply(200, csv_text(run_payload(g.market, p, self.cfg["charges"])), "text/csv; charset=utf-8")
+            self.reply(404, {"error": "Not found"})
+        except (KeyError, ValueError, TypeError) as e:
+            self.reply(400, {"error": f"{type(e).__name__}: {e}"})
+        except Exception as e:                             # keep serving, and show the reason in the page
+            self.reply(500, {"error": f"{type(e).__name__}: {e}"})
+            raise
+
+    def allowed(self) -> bool:
+        """Refuse other sites that point a host name at this computer."""
+        return self.headers.get("Host", "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
+
+    def reply(self, status: int, body, kind: str = "application/json") -> None:
+        data = (body if isinstance(body, str) else json.dumps(body, separators=(",", ":"), allow_nan=False)).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_):
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False                            # on Windows a second copy would otherwise share the port silently
+    daemon_threads = True
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8936)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    url = f"http://127.0.0.1:{a.port}"
+    Handler.cfg = load_config()
+    try:
+        server = Server(("127.0.0.1", a.port), Handler)
+    except OSError:
+        print(f"Port {a.port} is in use, so the page is probably already running: {url}")
+        if not a.no_browser:
+            webbrowser.open(url)
+        return
+    print("Reading prices…", flush=True)
+    Handler.got = load(Handler.cfg)
+    print(f"Page: {url}   (keep this window open; Ctrl+C stops it)", flush=True)
+    if not a.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopped.")
+
+
+if __name__ == "__main__":
+    main()
