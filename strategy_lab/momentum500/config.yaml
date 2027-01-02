@@ -1,7 +1,10 @@
 # NIFTY 500 momentum swing strategy, cash equity, long only. Rules agreed with the user on a call, 2027-01-02.
 
 data:
-  folder: null                  # null -> strategy_lab/data/raw/equity of this checkout
+  folder: null                  # null -> strategy_lab/data/raw/equity of this checkout, else of the main checkout
+  # Actions missing from NSE's list: date, latest ticker, factor for earlier prices, why
+  manual_factors:
+    - ["2026-10-19", CCAVENUE, 10, "Looks like a 10-to-1 consolidation: new ISIN, previous close 138.30 against a last close of 13.83"]
 
 # Every parameter, once: its default is the user's rule, and the page builds its form from this list.
 # `optional: true` means the field may be empty (null = rule off).

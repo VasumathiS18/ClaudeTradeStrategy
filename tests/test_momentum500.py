@@ -4,6 +4,7 @@ import pytest
 
 from strategy_lab.indicators.core import rsi
 from strategy_lab.momentum500 import check_params, defaults, load_config
+from strategy_lab.momentum500.data import exact_factor, load, rights_factor
 from strategy_lab.momentum500.engine import Market, charge, deepest_fall, rsi_table, screen, simulate, summary
 
 CFG = load_config()
@@ -155,3 +156,49 @@ def test_summary_years_compound_to_the_total():
 def test_bad_parameters_are_named():
     assert "far_months" in check_params(CFG, {"far_months": 3})[1]
     assert "rsi_min" in check_params(CFG, {"rsi_min": 200})[1]
+
+
+# ---------------------------------------------------------------- data loader
+@pytest.mark.parametrize("text, want", [
+    ("Bonus 1:1", 1 / 2), ("Bonus- 1:2", 2 / 3), ("Bonus 10:1", 1 / 11),
+    ("Face Value Split (Sub-Division) - From Rs 10/- Per Share To Re 1/- Per Share", .1),
+    ("Face Value Split (Sub-Division) - From Rs10/- Per Share To Rs 2/- Per Share", .2),
+    ("Bonus 1:1 / Face Value Split From Rs 10/- Per Share To Rs 2/- Per Share", .1), ("Fv Splt Frm Rs 10/- To Rs 5/-", .5),
+    ("Scheme Of Arrangement - Bonus Ncrps 4:1", None), ("Bonus - 1 Debenture For 1 Equity Share Held", None), ("Dividend - Rs 12.50 Per Share", None), ("Demerger", None)])
+def test_action_texts(text, want):
+    assert exact_factor(text) == (want if want is None else pytest.approx(want))
+
+
+def test_rights_text():
+    assert rights_factor("Rights 1:1 @ Premium Rs 0/-", 351.5, 5) == pytest.approx((351.5 + 5) / 2 / 351.5)
+    assert rights_factor("Rights 17:74@ Premium Rs 55 Per Share", 100, 10) == pytest.approx((7400 + 17 * 65) / 91 / 100)
+    assert rights_factor("Rights 1:4 @ Premium Rs 500/-", 100, 10) is None
+
+
+def test_loader_joins_renames_and_adjusts(tmp_path):
+    (tmp_path / "membership").mkdir()
+    d = pd.bdate_range("2021-01-01", "2022-06-30")
+    k = len(d)
+    rows = lambda sym, isin, px: pd.DataFrame({"date": d, "symbol": sym, "isin": isin, "series": "EQ", "open": px, "high": px, "low": px, "close": px,
+                                               "prev_close": px, "volume": 1, "turnover_inr": 1.0})
+    half = np.arange(k) < 200
+    px = pd.concat([rows(np.where(half, "OLD", "NEW"), np.where(half, "I1", "I2"), np.where(half, 200.0, 100.0)),     # renamed on its 1:1 bonus day
+                    rows("DEM", "I3", np.where(half, 300.0, 210.0)), rows("FRESH", "I9", np.full(k, 50.0))])
+    for y, g in px.groupby(px["date"].dt.year):
+        g.to_parquet(tmp_path / f"universe_prices_{y}.parquet")
+    pd.DataFrame({"isin": ["I1", "I2", "I3"], "current_or_last_symbol": ["NEW", "NEW", "DEM"]}).to_csv(tmp_path / "membership/symbol_map.csv", index=False)
+    pd.DataFrame({"current_symbol": ["NEW", "DEM", "REIT"], "symbol_at_entry": ["OLD", "DEM", "REIT"], "start": ["2015-01-01"] * 3,
+                  "end": ["", "2022-01-03", ""]}).to_csv(tmp_path / "membership/intervals_NIFTY500.csv", index=False)
+    pd.DataFrame({"effective_date": ["2022-02-01", "2022-02-01"], "action": ["remove", "add"], "symbol": ["NEW", "FRESH"], "current_symbol": ["NEW", "FRESH"],
+                  "isin": ["I2", "I9"]}).to_csv(tmp_path / "membership/changes_NIFTY500_after_20211231.csv", index=False)
+    pd.DataFrame({"ex_date": [d[200]] * 2, "symbol": ["NEW", "DEM"], "purpose": ["Bonus 1:1", "Demerger"]}).to_parquet(tmp_path / "corporate_actions.parquet")
+    pd.DataFrame({"SYMBOL": ["NEW"], " FACE VALUE": [10]}).to_csv(tmp_path / "EQUITY_L.csv", index=False)
+    pd.concat([pd.DataFrame({"date": d, "name": n, "close": 100.0}) for n in ("NIFTY 50", "NIFTY 500")]).to_parquet(tmp_path / "benchmarks.parquet")
+    g = load({"data": {"folder": str(tmp_path)}})
+    m = g.market
+    assert sorted(m.symbols) == ["DEM", "FRESH", "NEW"] and g.first == "2022-01-01" and g.report["no_prices"] == ["REIT"]
+    new, dem, fresh = (m.symbols.index(x) for x in ("NEW", "DEM", "FRESH"))
+    assert np.allclose(m.close[:, new], 100) and np.allclose(m.close[:, dem], 210) and np.allclose(m.factor[:200, new], .5) and m.factor[200:, new].min() == 1
+    out, feb = m.dates.searchsorted(pd.Timestamp("2022-01-03")), m.dates.searchsorted(pd.Timestamp("2022-02-01"))
+    assert m.member[out - 1, dem] and not m.member[out, dem]
+    assert m.member[feb - 1, new] and not m.member[feb, new] and m.member[feb, fresh] and not m.member[feb - 1, fresh]

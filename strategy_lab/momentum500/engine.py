@@ -87,6 +87,8 @@ def screen(m: Market, p: dict, i: int) -> dict:
         if p["last_week"] == "yes":
             ok &= now / week - 1 > 0
     key = ret if p["rank"] == "ret" else rsi
+    if "lucky_dip" in p:                                   # control: any index stock, in random order (run.py only)
+        ok, key = in_index, np.random.default_rng([p["lucky_dip"], i]).random(len(now))
     order = [int(s) for s in np.argsort(-np.where(ok, key, -np.inf), kind="stable") if ok[s]]
     return {"rsi": rsi, "ret": ret, "steps": steps, "ok": ok, "order": order, "in_index": int(in_index.sum()), "strong": int(strong.sum())}
 
