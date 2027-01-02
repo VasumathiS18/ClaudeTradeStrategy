@@ -137,3 +137,15 @@ Self-contained signal logic (no ORB / candle-pattern code); only the generic opt
 | L1 | Indicators | NIFTY spot 3-min (user): Supertrend(10,3) on Wilder ATR, SMA20, SMA50, RSI(14), ADX(14), ROC(5), breakout-bar body, distance beyond box in ATR(14). Continuous across sessions, read at the signal bar close. |
 | L2 | Learning | Winners vs losers + L2 logistic regression (scipy; sklearn not installed) on 2020-12..2023; rule search over all <= 3-condition combinations of 13 pre-listed conditions x W1/W2 x HOLD/TP30-60 (3,780 variants) chosen by 2020-23 net profit (>= 150 trades), checked on 2024-26; yearly walk-forward 2022-26 (>= 50 trades per training year). |
 | L3 | Capital scaling | Start Rs 2.5L; size = 10% of capital rounded down to the last Rs 50k level (up and down, floor Rs 50k); whole lots of 65; 20% stop of fill. Reports on scaled trades measure each day vs capital at that day's start. |
+
+## NIFTY 500 momentum, shares only (strategy_lab/momentum500; rules from the user, 2027-01-02)
+Rules and defaults: `momentum500/config.yaml`. Choices the rules left open:
+| # | Item | Choice |
+|---|---|---|
+| M1 | Timing | Decide on closes up to the month's last session (weekly RSI: last finished week, Mon-Sun), fill at the next session's open. |
+| M2 | Filter 2 | Three separate stretches (6 to 3 months ago, 3 months to 4 weeks ago, last 4 weeks), each positive. |
+| M3 | Universe | NIFTY 500 members on the buy date, from NSE's change notices via marketcalls/india-index-pit-universe (names matched against the 2021-2026 reviews). A held stock that leaves the index stays until the exit rule sells it. |
+| M4 | Size | A new stock gets 1/12 of the portfolio's value, or an equal part of the free cash if that is less. Holdings are not trimmed or topped up. Empty places can be filled by more than 2 buys in a month; sells never exceed 2. |
+| M5 | Splits, bonuses | Factors from NSE's corporate actions (NSE's prev_close is never adjusted). CCAVENUE 2026-10-19 is a manual 10:1 consolidation. |
+| M6 | Demergers, rights | Demerger factor = ex-date open / last close, as if the new company's shares were sold at the open and reinvested. Rights = theoretical price after the issue. |
+| M7 | Costs | Dhan delivery charges, 0.2% slippage a side. No dividends (both sides), no income tax, cash earns nothing. |
