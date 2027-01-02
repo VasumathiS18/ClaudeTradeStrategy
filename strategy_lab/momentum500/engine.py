@@ -44,6 +44,11 @@ class Market:
             self.cache["ma", n] = ma
         return self.cache["ma", n]
 
+    def index_below(self, n: int, i: int) -> bool:
+        """NIFTY 50 closed session i below its n-day average. False while there are fewer than n closes."""
+        x = self.bench["NIFTY 50"][max(i - n + 1, 0):i + 1]
+        return len(x) == n and bool(x[-1] < x.mean())
+
     def price_on(self, day: pd.Timestamp) -> np.ndarray:
         """Last close on or before a calendar day."""
         i = self.dates.searchsorted(day, side="right") - 1
@@ -111,6 +116,21 @@ def simulate(m: Market, p: dict, charges: dict) -> dict:
     selling: dict[int, tuple[str, dict]] = {}                                   # waiting for a session with a price
     fees = 0.0
 
+    first = p["first_pct"] / 100 if p["add"] != "off" else 1                    # part of an equal share bought at the start
+
+    def buy(s: int, i: int, room: float) -> dict | None:
+        """Spend up to `room` rupees, charges included, at the open of session i."""
+        nonlocal cash, fees
+        px = m.open[i, s] * (1 + slip)
+        traded = px / m.factor[i, s]                                            # rupees actually paid per share that day
+        n = int(room / (traded * (1 + (charge(c, 1.0, "buy")))))
+        if n < 1:
+            return None
+        cost = charge(c, n * traded, "buy")
+        cash -= n * traded + cost
+        fees += cost
+        return {"i": i, "px": px, "qty": n / m.factor[i, s], "shares": n, "paid": traded, "spent": n * traded + cost}
+
     def sell(s: int, i: int, px: float, why: str, facts: dict):
         nonlocal cash, fees
         h = held.pop(s)
@@ -132,7 +152,7 @@ def simulate(m: Market, p: dict, charges: dict) -> dict:
             weak.sort(key=lambda s: rsi[s])
             for s in weak[:p["max_exits"]]:
                 selling[s] = ("RULE", {"rsi_out": float(rsi[s]), "ma_out": None if ma is None else float(ma[s]), "close_out": float(m.last[k, s])})
-            entry = {"i": i, "weak": weak, "waiting": weak[p["max_exits"]:], "bought": [], "sold": []}
+            entry = {"i": i, "weak": weak, "waiting": weak[p["max_exits"]:], "bought": [], "added": [], "sold": []}
         if i > lo:
             for s, h in held.items():
                 if s in selling:
@@ -154,24 +174,33 @@ def simulate(m: Market, p: dict, charges: dict) -> dict:
             scan = screen(m, p, i - 1)
             entry.update(in_index=scan["in_index"], strong=scan["strong"], passed=len(scan["order"]), top=scan["order"][:30])
             total = cash + sum(h["qty"] * m.last[i - 1, s] for s, h in held.items())
-            ready = [(k, s) for k, s in enumerate(scan["order"], 1) if s not in held and not np.isnan(m.open[i, s]) and m.member[i, s]]
+            entry["paused"] = paused = p["pause"] == "on" and m.index_below(p["pause_len"], i - 1)
+            ready = [(k, s) for k, s in enumerate(scan["order"], 1) if not paused and s not in held and not np.isnan(m.open[i, s]) and m.member[i, s]]
             for n_left, (rank, s) in zip(range(len(ready), 0, -1), ready):
                 free = p["slots"] - len(held)
                 if free <= 0:
                     break
-                px = m.open[i, s] * (1 + slip)
-                room = min(total / p["slots"], cash / min(free, n_left))         # short of cash: this month's buys share it equally
-                traded = px / m.factor[i, s]                                    # rupees actually paid per share that day
-                n = int(room / (traded * (1 + (charge(c, 1.0, "buy")))))
-                if n < 1:
+                room = min(total / p["slots"] * first, cash / min(free, n_left))         # short of cash: this month's buys share it equally
+                b = buy(s, i, room)
+                if b is None:
                     continue
-                spent = n * traded
-                cost = charge(c, spent, "buy")
-                cash -= spent + cost
-                fees += cost
-                held[s] = {"s": s, "i_in": i, "buy": px, "qty": n / m.factor[i, s], "shares": n, "paid": traded, "spent": spent + cost, "rank": rank,
+                held[s] = {"s": s, "i_in": i, "buy": b["px"], "qty": b["qty"], "shares": b["shares"], "paid": b["paid"], "spent": b["spent"], "buys": [b], "rank": rank,
                            "rsi_in": float(scan["rsi"][s]), "ret_in": float(scan["ret"][s]), "steps_in": [float(x[s]) for x in scan["steps"]]}
                 entry["bought"].append(s)
+            if p["add"] != "off" and not paused:                                # after the new stocks, with the cash they leave
+                move = {s: m.last[i - 1, s] / h["buys"][-1]["px"] - 1 for s, h in held.items() if s not in entry["bought"]}
+                due = [s for s, x in move.items() if len(held[s]["buys"]) <= p["add_max"] and s not in selling and s not in entry["weak"]
+                       and m.member[i, s] and not np.isnan(m.open[i, s])
+                       and (p["add"] != "down" and x >= p["add_step"] / 100 or p["add"] != "up" and x <= -p["add_step"] / 100)]
+                for n_left, s in zip(range(len(due), 0, -1), due):
+                    b, h = buy(s, i, min(total / p["slots"] * p["add_pct"] / 100, cash / n_left)), held[s]
+                    if b is None:
+                        continue
+                    h["buy"] = (h["buy"] * h["qty"] + b["px"] * b["qty"]) / (h["qty"] + b["qty"])                # average price
+                    h["qty"] += b["qty"]
+                    h["spent"] += b["spent"]
+                    h["buys"].append(b)
+                    entry["added"].append(s)
             log.append({**entry, "held": len(held)})
         stock = sum(h["qty"] * m.last[i, s] for s, h in held.items())
         value[i - lo], invested[i - lo] = cash + stock, stock
@@ -217,5 +246,5 @@ def summary(m: Market, r: dict, p: dict) -> dict:
     up, down = sum(t["net"] for t in done if t["net"] > 0), -sum(t["net"] for t in done if t["net"] <= 0)
     out["trades"] = {"closed": len(done), "open": len(r["trades"]) - len(done), "won": int(sum(t["net"] > 0 for t in done)), "factor": float(up / down) if down else None,
                      "days": float(np.mean([(m.dates[t["i_out"]] - m.dates[t["i_in"]]).days for t in done])) if done else None,
-                     "fees": float(r["fees"]), "invested": float(np.mean(r["invested"] / r["value"]))}
+                     "added": sum(len(t["buys"]) - 1 for t in r["trades"]), "fees": float(r["fees"]), "invested": float(np.mean(r["invested"] / r["value"]))}
     return out

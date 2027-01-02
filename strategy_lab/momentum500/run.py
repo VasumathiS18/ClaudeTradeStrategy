@@ -18,7 +18,7 @@ from strategy_lab.quantman.data import reports_dir
 
 NEARBY = [{"rsi_min": 55}, {"rsi_min": 60}, {"rsi_min": 70}, {"rsi_exit": 50}, {"rsi_exit": 65}, {"ma_len": None}, {"ma_len": 20}, {"ma_len": 100}, {"ma_len": 200},
           {"max_exits": 1}, {"max_exits": 4}, {"max_exits": 12}, {"slots": 8}, {"slots": 20}, {"rank": "rsi"}, {"last_week": "yes"}, {"stop_pct": 15},
-          {"left_index": "sell"}, {"slippage_pct": 0}, {"slippage_pct": 0.5}]
+          {"left_index": "sell"}, {"add": "up"}, {"add": "down"}, {"add": "both"}, {"pause": "on"}, {"slippage_pct": 0}, {"slippage_pct": 0.5}]
 
 
 def line(name: str, s: dict) -> str:
@@ -52,7 +52,7 @@ def main() -> None:
     print("  worst:", show(done[:6]), "\n  best:", show(done[::-1][:8]))
     print("  ended by:", {k: sum(t["why"] == k for t in run["trades"]) for k in run["reasons"]})
     print("  rebalances:", len(run["log"]), "| stocks passing both filters, median:", int(np.median([e["passed"] for e in run["log"]])),
-          "| months with sells left waiting:", sum(bool(e["wait"]) for e in run["log"]), "| fewest held:", min(e["held"] for e in run["log"]))
+          "| months with sells left waiting:", sum(bool(e["wait"]) for e in run["log"]), "| months with buying paused:", sum(e["paused"] for e in run["log"]), "| fewest held:", min(e["held"] for e in run["log"]))
 
     print(f"\n{'Nearby settings':<24}{'a year':>8}{'fall':>9}{'1st half':>9}{'2nd half':>9}{'won':>8}{'closed':>8}{'invested':>9}")
     print(line("your rules", s))

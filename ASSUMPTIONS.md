@@ -149,3 +149,5 @@ Rules and defaults: `momentum500/config.yaml`. Choices the rules left open:
 | M5 | Splits, bonuses | Factors from NSE's corporate actions (NSE's prev_close is never adjusted). CCAVENUE 2026-10-19 is a manual 10:1 consolidation. |
 | M6 | Demergers, rights | Demerger factor = ex-date open / last close, as if the new company's shares were sold at the open and reinvested. Rights = theoretical price after the issue. |
 | M7 | Costs | Dhan delivery charges, 0.2% slippage a side. No dividends (both sides), no income tax, cash earns nothing. |
+| M8 | Buying more (off by default) | Checked at the monthly rebalance only. Each extra buy needs a 10% move from the last buy; first buy 50% of an equal share, then up to 2 of 25%, so money is kept back for them. New stocks get the cash first. Never into a stock whose exit rule is met or that left the index. The starting numbers are mine, not the user's. |
+| M9 | Weak-market pause (off by default) | NIFTY 50 close below its 200-day average at the month's last session: no new stocks and no extra buys at that rebalance. Exits are unchanged. |

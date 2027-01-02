@@ -47,6 +47,7 @@ aside legend + * { clear: both; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) 134px; gap: 2px 10px; align-items: center; margin: 7px 0; }
 .row.wide { grid-template-columns: minmax(0, 1fr); }
 .row input, .row select, .filters select, #jump input { width: 100%; min-height: 32px; padding: 4px 7px; border: 1px solid var(--axis); border-radius: 6px; background: var(--plane); }
+.row :disabled { opacity: .5; }
 .row.changed input, .row.changed select { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
 .row [aria-invalid=true], .row.changed [aria-invalid=true] { border-color: var(--loss); box-shadow: inset 0 0 0 1px var(--loss); }
 .row small { grid-column: 1 / -1; color: var(--ink2); }
@@ -230,7 +231,8 @@ function words(f, v) {
   if (f.type === "date") return dmy(v);
   return f.unit === "₹" ? "₹" + v : f.unit === "%" ? v + "%" : f.unit ? `${v} ${f.unit}` : String(v);
 }
-const changes = p => FIELDS.filter(f => f.type !== "date" && differs(f, p[f.key], BOOT.defaults[f.key]))
+const idle = (f, p) => f.needs && p[f.needs] === "off";     // a detail of a rule that is off
+const changes = p => FIELDS.filter(f => f.type !== "date" && !idle(f, p) && differs(f, p[f.key], BOOT.defaults[f.key]))
   .map(f => `${f.label} ${words(f, p[f.key])} (was ${words(f, BOOT.defaults[f.key])})`);
 const period = p => `${dmy(p.from)} to ${dmy(p.to)}`;
 
@@ -257,14 +259,15 @@ function setForm(p) {
 function mark(bad = {}) {                                  // what differs from your rules, what is wrong, and whether a run is due
   const now = formParams();
   for (const f of FIELDS) {
-    const changed = f.type !== "date" && differs(f, now[f.key], BOOT.defaults[f.key]), note = $("#e_" + f.key);
+    const changed = f.type !== "date" && !idle(f, now) && differs(f, now[f.key], BOOT.defaults[f.key]), note = $("#e_" + f.key);
     $("#r_" + f.key).classList.toggle("changed", changed);
     note.textContent = bad[f.key] || (changed ? `Your rule: ${words(f, BOOT.defaults[f.key])}` : "");
     note.className = bad[f.key] ? "bad" : "";
     note.hidden = !note.textContent;
     box(f).setAttribute("aria-invalid", !!bad[f.key]);
+    box(f).disabled = SAVED || !!idle(f, now) && !bad[f.key];
   }
-  if (!SAVED) say(Object.keys(bad).length ? "Correct the marked fields." : R && FIELDS.some(f => differs(f, now[f.key], R.params[f.key]))
+  if (!SAVED) say(Object.keys(bad).length ? "Correct the marked fields." : R && FIELDS.some(f => !idle(f, now) && differs(f, now[f.key], R.params[f.key]))
     ? "Parameters changed. Run the backtest to update the report." : "", Object.keys(bad).length);
 }
 function say(text, bad) {
@@ -371,17 +374,19 @@ function draw(r) {
   fill("#f_why", make("option", {value: ""}, "All"), Object.entries(R.reasons).filter(([k]) => R.trades.some(t => t.why === k)).map(([k, v]) => make("option", {value: k}, v)));
   listTrades();
   const many = x => x.length ? x.join(", ") : "\u2013";
-  fill("#months", table([["Date", "keep"], ["Bought"], ["Sold"], ["Due to sell, waiting for the limit"], ["RSI passed", "num"], ["Both filters", "num"], ["Held after", "num"]],
-    [...R.log].reverse().map(e => [dmy(e.d), many(e.in), many(e.out), many(e.wait), num(e.strong), num(e.passed), num(e.held)])));
+  fill("#months", table([["Date", "keep"], ["Bought"], R.params.add !== "off" && ["Bought more"], ["Sold"], ["Due to sell, waiting for the limit"], ["RSI passed", "num"], ["Both filters", "num"], ["Held after", "num"]].filter(Boolean),
+    [...R.log].reverse().map(e => [dmy(e.d), e.paused ? make("span", {class: "quiet"}, "Paused: NIFTY below its average") : many(e.in), R.params.add !== "off" && many(e.more), many(e.out), many(e.wait), num(e.strong), num(e.passed), num(e.held)].filter(x => x !== false))));
   const n = R.notes;
   fill("#notes", [
     `Prices come from ${BOOT.folder} and run to ${dmy(BOOT.last)}. They are NSE's own daily files, adjusted for splits and bonuses.`,
     "Only stocks that were in the NIFTY 500 on the day are bought, including ones that left the index or stopped trading later.",
     "Decisions use closes up to the last session of the month, and orders fill at the next morning's open. Weekly RSI uses finished weeks only.",
-    "Each new stock gets an equal share of the portfolio's value that day, or an equal part of the free cash if that is less. Stocks already held are not topped up or trimmed, so winners grow beyond their share.",
+    p.add === "off" ? "Each new stock gets an equal share of the portfolio's value that day, or an equal part of the free cash if that is less. Stocks already held are not topped up or trimmed, so winners grow beyond their share."
+      : `Each new stock starts with ${p.first_pct}% of an equal share. A stock that has moved ${p.add_step}% ${{up: "up", down: "down", both: "up or down"}[p.add]} from its last buy gets ${p.add_pct}% of a share more at the rebalance, at most ${p.add_max} times. New stocks get the cash first. Nothing is added to a stock that is due to be sold or has left the index, and nothing is trimmed.`,
+    p.pause === "on" && `Nothing is bought at a rebalance when NIFTY 50's last close is below its ${p.pause_len}-day average. Selling goes on as usual.`,
     "Empty places are filled at each rebalance when stocks pass both filters. Otherwise the money waits in cash and earns nothing.",
     "Dividends are left out for the strategy and for both indices. Income tax is not included: profits on shares held under a year are taxed.",
-    ...(n.lines || [])].map(x => make("li", null, x)));
+    ...(n.lines || [])].filter(Boolean).map(x => make("li", null, x)));
 }
 function lineChart(w, days, series, o) {
   const h = o.h || 280, L = 58, E = 12, T = 12, B = 24, n = days.length, all = series.flatMap(s => s[1]).filter(v => v != null);
@@ -414,9 +419,9 @@ function listTrades() {
   const a = $("#f_net").value, b = $("#f_why").value;
   const list = R.trades.filter(t => (!a || (t.net > 0) === (a === "won")) && (!b || t.why === b)), total = list.reduce((x, t) => x + t.net, 0);
   fill("#shown", `${num(list.length)} of ${num(R.trades.length)} trades, profit after costs `, cash(total));
-  fill("#trades", make("table", null, make("thead", null, make("tr", null, [["Stock"], ["Bought"], ["Sold"], ["Buy", "num"], ["Sell", "num"], ["Return", "num"], ["Profit", "num"], ["Why it ended"]]
+  fill("#trades", make("table", null, make("thead", null, make("tr", null, [["Stock"], ["Bought"], ["Sold"], ["Average buy", "num"], ["Sell", "num"], ["Return", "num"], ["Profit", "num"], ["Why it ended"]]
     .map(([x, c]) => make("th", {scope: "col", class: c}, x)))), make("tbody", null, list.map(t => make("tr", {click: () => show(t)},
-      make("td", {class: "keep"}, make("button", {type: "button", class: "text"}, t.s)), make("td", {class: "keep"}, dmy(t.in)), make("td", {class: "keep"}, t.out ? dmy(t.out) : "Held"),
+      make("td", {class: "keep"}, make("button", {type: "button", class: "text"}, t.s)), make("td", {class: "keep"}, dmy(t.in), t.buys.length > 1 && make("div", {class: "quiet small"}, `and ${t.buys.length - 1} more`)), make("td", {class: "keep"}, t.out ? dmy(t.out) : "Held"),
       make("td", {class: "num"}, num(t.buy, 2)), make("td", {class: "num"}, num(t.sell, 2)), make("td", {class: "num"}, tone(t.net / t.spent)), make("td", {class: "num"}, cash(t.net)),
       make("td", null, make("b", null, R.reasons[t.why]), make("div", {class: "quiet small"}, t.text)))))));
 }
@@ -427,8 +432,8 @@ async function show(t) {
   fill("#name", t.s + " ", tone(t.net / t.spent));
   $("#why").textContent = `${R.reasons[t.why]}. ${t.text}`;
   fill("#facts", table([["Bought"], ["Shares", "num"], ["Money put in", "num"], ["Profit after costs", "num"], ["Rank that day", "num"], ["Weekly RSI", "num"], [`${p.far_months}-month return`, "num"], ["Three stretches", "num"]],
-    [[`${dmy(t.in)} at ${num(t.paid, 2)}`, num(t.shares), rs(t.spent), cash(t.net), num(t.rank), num(t.rsi, 1), pc(t.ret / 100), t.steps.map(v => pc(v / 100)).join(", ")]]));
-  const at = d => x.dates.indexOf(d), events = [[at(t.in), "Bought"], t.out && [at(t.out), "Sold"]].filter(e => e && e[0] >= 0);
+    [[t.buys.map(b => make("div", null, `${dmy(b[0])} at ${num(b[2], 2)}`)), t.buys.map(b => make("div", null, num(b[1]))), rs(t.spent), cash(t.net), num(t.rank), num(t.rsi, 1), pc(t.ret / 100), t.steps.map(v => pc(v / 100)).join(", ")]]));
+  const at = d => x.dates.indexOf(d), events = [[at(t.in), "Bought"], ...t.buys.slice(1).map(b => [at(b[0]), "Added"]), t.out && [at(t.out), "Sold"]].filter(e => e && e[0] >= 0);
   const weekly = Array(x.dates.length).fill(null);
   for (const [i, v] of x.rsi) weekly[i] = v;
   $("#viewer").showModal();

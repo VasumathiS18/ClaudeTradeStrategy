@@ -45,13 +45,24 @@ fields:
       - {key: slots, label: Most stocks held, type: int, default: 12, min: 1, max: 50}
       - {key: max_exits, label: Most stocks sold at a rebalance, type: int, default: 2, min: 1, max: 50}
       - {key: rank, label: Buy first, type: choice, default: ret, choices: [[ret, Biggest return], [rsi, Highest RSI]]}
+  - group: Buying more of a stock you hold
+    items:                      # at the monthly rebalance, at most once a month per stock; sizes are parts of an equal share (portfolio value / slots)
+      - {key: add, label: Buy more, type: choice, default: "off", choices: [["off", "Off: buy once and hold"], [up, "Add to winners"], [down, "Average down"], [both, "Both"]]}
+      - {key: add_step, label: After a move from the last buy of, unit: "%", type: number, default: 10, min: 1, max: 200, needs: add}
+      - {key: add_max, label: Most extra buys per stock, type: int, default: 2, min: 1, max: 20, needs: add}
+      - {key: first_pct, label: First buy, unit: "% of a share", type: number, default: 50, min: 5, max: 100, needs: add}
+      - {key: add_pct, label: Each extra buy, unit: "% of a share", type: number, default: 25, min: 5, max: 200, needs: add}
+  - group: Weak market
+    items:
+      - {key: pause, label: No buying while NIFTY 50 is below its average, type: choice, default: "off", choices: [["off", "Off"], ["on", "On"]]}
+      - {key: pause_len, label: NIFTY 50 average of, unit: days, type: int, default: 200, min: 2, max: 300, needs: pause}
   - group: Exit at the monthly rebalance
     items:
       - {key: rsi_exit, label: Weekly RSI below, type: number, default: 60, min: 0, max: 100}
       - {key: ma_len, label: And price below its average of, unit: days, type: int, default: 50, min: 2, max: 300, optional: true}
   - group: Extras (not in your rules)
     items:
-      - {key: stop_pct, label: Stop-loss from buy price, unit: "%", type: number, default: null, min: 1, max: 90, optional: true}
+      - {key: stop_pct, label: Stop-loss from average buy price, unit: "%", type: number, default: null, min: 1, max: 90, optional: true}
       - {key: left_index, label: Stock leaves NIFTY 500, type: choice, default: hold, choices: [[hold, Keep it], [sell, Sell it]]}
   - group: Costs
     items:

@@ -27,7 +27,7 @@ def why(t: dict, p: dict) -> str:
     if t["why"] == "RULE":
         ma = f" and the close was {t['close_out']:,.2f}, below its {p['ma_len']}-day average of {t['ma_out']:,.2f}" if t["ma_out"] is not None else ""
         return f"Weekly RSI was {t['rsi_out']:.1f}, below {p['rsi_exit']:g}{ma}."
-    return {"STOP": f"The close was {p['stop_pct'] or 0:g}% or more below the buy price.", "LEFT": "The stock left the NIFTY 500.",
+    return {"STOP": f"The close was {p['stop_pct'] or 0:g}% or more below the average buy price.", "LEFT": "The stock left the NIFTY 500.",
             "GONE": "The stock no longer trades under this listing, so the last price is used.",
             "OPEN": "Valued at the last close of the period."}[t["why"]]
 
@@ -42,10 +42,11 @@ def run_payload(m: Market, p: dict, charges: dict, notes: dict | None = None) ->
     for n, t in enumerate(sorted(r["trades"], key=lambda t: (t["i_in"], t["rank"])), 1):
         trades.append({"n": n, "s": m.symbols[t["s"]], "in": day(m, t["i_in"]), "out": day(m, t["i_out"]), "buy": num(t["buy"]), "sell": num(t["out"]),
                        "shares": t["shares"], "paid": num(t["paid"]), "spent": num(t["spent"]), "net": num(t["net"]), "why": t["why"], "text": why(t, p),
+                       "buys": [[day(m, b["i"]), b["shares"], num(b["paid"]), num(b["spent"])] for b in t["buys"]],
                        "rank": t["rank"], "rsi": num(t["rsi_in"], 1), "ret": num(t["ret_in"] * 100, 1), "steps": [num(x * 100, 1) for x in t["steps_in"]]})
     name = lambda ids: [m.symbols[s] for s in ids]
-    log = [{"d": day(m, e["i"]), "in": name(e["bought"]), "out": name(e["sold"]), "wait": name(e["waiting"]), "strong": e["strong"], "passed": e["passed"],
-            "index": e["in_index"], "held": e["held"]} for e in r["log"]]
+    log = [{"d": day(m, e["i"]), "in": name(e["bought"]), "more": name(e["added"]), "out": name(e["sold"]), "wait": name(e["waiting"]), "strong": e["strong"], "passed": e["passed"],
+            "index": e["in_index"], "held": e["held"], "paused": e["paused"]} for e in r["log"]]
     return {"params": p, "summary": summary(m, r, p), "dates": [str(d.date()) for d in m.dates[lo:hi]], "lines": {k: np.round(v, 0).tolist() for k, v in lines.items()},
             "invested": np.round(r["invested"] / r["value"] * 100, 1).tolist(), "trades": trades, "log": log, "reasons": REASONS, "notes": notes or {}}
 
@@ -62,8 +63,9 @@ def stock_payload(m: Market, p: dict, symbol: str, start: str, end: str | None) 
 
 
 def csv_text(run: dict) -> str:
-    rows = [{"Trade": t["n"], "Stock": t["s"], "Bought": t["in"], "Sold": t["out"] or "", "Buy price (adjusted)": t["buy"], "Sell price (adjusted)": t["sell"],
-             "Shares bought": t["shares"], "Price paid that day": t["paid"], "Money put in Rs": t["spent"], "Profit after costs Rs": t["net"],
+    rows = [{"Trade": t["n"], "Stock": t["s"], "Bought": t["in"], "Sold": t["out"] or "", "Average buy price (adjusted)": t["buy"], "Sell price (adjusted)": t["sell"],
+             "Shares in first buy": t["shares"], "Price paid in first buy": t["paid"],
+             "Extra buys": "; ".join(f"{d}: {n} at {paid}" for d, n, paid, _ in t["buys"][1:]), "Money put in Rs": t["spent"], "Profit after costs Rs": t["net"],
              "Return %": round(t["net"] / t["spent"] * 100, 2), "Reason": REASONS[t["why"]], "Detail": t["text"], "Rank at buy": t["rank"],
              "Weekly RSI at buy": t["rsi"], "Ranking-period return % at buy": t["ret"]} for t in run["trades"]]
     out = io.StringIO(newline="")

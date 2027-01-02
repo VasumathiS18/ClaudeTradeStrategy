@@ -168,6 +168,55 @@ def test_bad_parameters_are_named():
     assert "rsi_min" in check_params(CFG, {"rsi_min": 200})[1]
 
 
+@pytest.mark.parametrize("add", ["up", "down", "both"])
+def test_extra_buys_follow_the_rule(add):
+    m = market({f"S{k}": wave(seed=k, slope=0.002, noise=0.025) for k in range(40)})
+    p = params(add=add, rsi_min=50, rsi_exit=40, charges="on", slippage_pct=0.2)
+    r = simulate(m, p, CFG["charges"])
+    signs = set()
+    for t in r["trades"]:
+        assert len(t["buys"]) <= 3 and t["spent"] == pytest.approx(sum(b["spent"] for b in t["buys"]))
+        assert t["buy"] == pytest.approx(sum(b["px"] * b["qty"] for b in t["buys"]) / sum(b["qty"] for b in t["buys"]))
+        for a, b in zip(t["buys"], t["buys"][1:]):
+            move = m.last[b["i"] - 1, t["s"]] / a["px"] - 1
+            assert abs(move) >= 0.1 and b["i"] in [e["i"] for e in r["log"]] and b["px"] == pytest.approx(m.open[b["i"], t["s"]] * 1.002)
+            signs.add(np.sign(move))
+    assert signs == {"up": {1}, "down": {-1}, "both": {1, -1}}[add]
+    for e in r["log"]:
+        assert not set(e["added"]) & (set(e["weak"]) | set(e["bought"]) | set(e["sold"]))
+    assert r["value"][-1] == pytest.approx(p["capital"] + sum(t["net"] for t in r["trades"])) and (r["value"] - r["invested"]).min() > -1e-6
+    assert all(x["spent"] <= p["capital"] / 24 for t in r["trades"] for x in t["buys"][:1] if x["i"] == r["lo"])
+
+
+def test_details_do_nothing_while_buying_more_is_off():
+    m = crash()
+    a, b = (simulate(m, params(rsi_min=55, **kw), CFG["charges"]) for kw in ({}, {"first_pct": 20, "add_step": 1, "add_max": 9}))
+    np.testing.assert_array_equal(a["value"], b["value"])
+    assert all(len(t["buys"]) == 1 for t in a["trades"])
+
+
+def test_no_extra_buy_after_leaving_the_index():
+    x = {f"S{k}": wave(seed=k, slope=0.006, noise=0.004) for k in range(4)}
+    member = np.ones((520, 4), bool)
+    member[300:, 0] = False
+    t = {q["s"]: q for q in simulate(market(x, member=member), params(add="up", add_max=20), CFG["charges"])["trades"]}
+    assert max(b["i"] for b in t[0]["buys"]) < 300 < max(b["i"] for b in t[1]["buys"])
+
+
+def test_no_buying_while_the_index_is_below_its_average():
+    m = market({f"S{k}": wave(seed=k, slope=0.002, noise=0.025) for k in range(40)})
+    m.bench["NIFTY 50"] = np.r_[np.linspace(100, 150, 330), np.linspace(149, 90, 60), np.linspace(91, 200, 130)]
+    p = params(pause="on", add="both", rsi_min=50, rsi_exit=60)
+    r = simulate(m, p, CFG["charges"])
+    for e in r["log"]:
+        x = m.bench["NIFTY 50"][:e["i"]]
+        assert e["paused"] == (x[-1] < x[-200:].mean())
+        assert not (e["paused"] and (e["bought"] or e["added"]))
+    assert {e["paused"] for e in r["log"]} == {True, False} and any(e["sold"] for e in r["log"] if e["paused"])
+    off = simulate(m, {**p, "pause": "off"}, CFG["charges"])
+    assert not any(e["paused"] for e in off["log"])
+
+
 # ---------------------------------------------------------------- data loader
 @pytest.mark.parametrize("text, want", [
     ("Bonus 1:1", 1 / 2), ("Bonus- 1:2", 2 / 3), ("Bonus 10:1", 1 / 11),
